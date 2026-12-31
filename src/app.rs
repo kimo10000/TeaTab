@@ -1193,7 +1193,7 @@ impl App {
             }
             Event::Memory => {
                 let (reading, resident) = memory::reading();
-                self.policy.sample(resident);
+                self.policy.sample(resident, memory::physical());
                 self.unload_oldest();
                 self.suspend_oldest();
                 if self.reading != reading {

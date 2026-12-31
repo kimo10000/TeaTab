@@ -12,6 +12,8 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('budget.rs','(total / 8).min(available / 4)','total / 8','budget::tests::automatic_budget_tracks_total_and_available_memory_in_steps'),
+        @('lifecycle.rs','self.budget.target(physical)','self.budget.target(None)','lifecycle::tests::automatic_pressure_requires_both_readings_and_never_shortens_deadlines'),
         @('lifecycle.rs','warm <= self.warm_limit','warm < self.warm_limit','lifecycle::tests::only_the_oldest_eligible_background_page_can_sleep'),
         @('lifecycle.rs','*self != Self::Suspending(ticket)','false','lifecycle::tests::stale_suspension_cannot_change_a_live_tab'),
         @('lifecycle.rs','bytes > limit - limit / 10','bytes > limit','lifecycle::tests::pressure_has_hysteresis_and_requires_resident_data'),

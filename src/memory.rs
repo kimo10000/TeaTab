@@ -1,12 +1,13 @@
 //! Track descendants by process ID and creation time. Keep the verified handles
 //! open until the measurement finishes so a recycled PID cannot replace them.
+use crate::budget::Physical;
 use std::{collections::HashMap, mem::size_of};
 use windows::Win32::{
     Foundation::{CloseHandle, ERROR_NO_MORE_FILES, FILETIME, HANDLE},
     System::{
         Diagnostics::ToolHelp::*,
         ProcessStatus::*,
-        SystemInformation::GetSystemTimePreciseAsFileTime,
+        SystemInformation::{GetSystemTimePreciseAsFileTime, GlobalMemoryStatusEx, MEMORYSTATUSEX},
         Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
 };
@@ -119,6 +120,18 @@ fn measure() -> Option<(usize, bool)> {
     })
 }
 
+pub fn physical() -> Option<Physical> {
+    let mut info = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    unsafe { GlobalMemoryStatusEx(&mut info) }.ok()?;
+    Some(Physical {
+        total: info.ullTotalPhys,
+        available: info.ullAvailPhys,
+    })
+}
+
 pub fn reading() -> (String, Option<usize>) {
     match measure() {
         Some((bytes, resident)) => {
@@ -158,6 +171,12 @@ mod tests {
         let times = |id| Some((if id == 1 { 10 } else { 30 }, ()));
         assert!(descendants(1, &[(1, 2)], 20, times).is_none());
         assert!(descendants(1, &[(1, 2)], 30, times).is_some());
+    }
+
+    #[test]
+    fn physical_memory_is_available_on_windows() {
+        let ram = physical().expect("physical memory counters");
+        assert!(ram.total > 0 && ram.total >= ram.available);
     }
 
     #[test]

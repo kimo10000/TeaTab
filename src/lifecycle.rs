@@ -1,4 +1,5 @@
 //! Tab policy is independent of COM. Only the UI thread owns the views.
+use crate::budget::{Budget, Physical};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,37 +40,72 @@ impl State {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Balanced,
+    Eco,
+    Performance,
+    Custom,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Policy {
-    warm_limit: usize,
-    idle: Duration,
-    unload: Option<Duration>,
-    budget: Option<usize>,
-    pressure: bool,
+    pub mode: Mode,
+    pub warm_limit: usize,
+    pub idle: Duration,
+    pub unload: Option<Duration>,
+    pub budget: Budget,
+    pub target: Option<usize>,
+    pub pressure: bool,
 }
 
 impl Policy {
-    pub fn launch(args: &[String]) -> Self {
-        let option = |name: &str| args.iter().find_map(|v| v.strip_prefix(name));
-        let (limit, seconds, unload) = match option("--mode=") {
-            Some("performance") => (usize::MAX, 300, 0),
-            Some("eco") => (1, 30, 300),
-            _ => (6, 300, 1800),
+    pub fn preset(mode: Mode) -> Self {
+        let (warm_limit, seconds, unload, budget) = match mode {
+            Mode::Performance => (usize::MAX, 300, None, Budget::Off),
+            Mode::Eco => (1, 30, Some(300), Budget::Automatic),
+            Mode::Balanced | Mode::Custom => (6, 300, Some(1800), Budget::Automatic),
         };
-        let unload = option("--unload-seconds=").map_or(unload, |v| v.parse::<u64>().unwrap_or(0));
-        let warm = option("--warm-tabs=").and_then(|v| v.parse().ok());
-        let idle = option("--idle-seconds=").and_then(|v| v.parse::<u64>().ok());
-        let budget = option("--budget-mib=")
-            .and_then(|v| v.parse::<usize>().ok())
-            .filter(|&mib| mib > 0)
-            .and_then(|mib| mib.checked_mul(1024 * 1024));
         Self {
-            warm_limit: warm.unwrap_or(limit),
-            idle: Duration::from_secs(idle.unwrap_or(seconds).max(1)),
-            unload: (unload > 0).then(|| Duration::from_secs(unload)),
+            mode,
+            warm_limit,
+            idle: Duration::from_secs(seconds),
+            unload: unload.map(Duration::from_secs),
             budget,
+            target: None,
             pressure: false,
         }
+    }
+
+    pub fn launch(args: &[String]) -> Self {
+        let option = |name: &str| args.iter().find_map(|v| v.strip_prefix(name));
+        let mut policy = Self::preset(match option("--mode=") {
+            Some("performance") => Mode::Performance,
+            Some("eco") => Mode::Eco,
+            Some("custom") => Mode::Custom,
+            _ => Mode::Balanced,
+        });
+        if let Some(value) = option("--unload-seconds=") {
+            policy.unload = value
+                .parse()
+                .ok()
+                .filter(|&s| s > 0)
+                .map(Duration::from_secs);
+            policy.mode = Mode::Custom;
+        }
+        if let Some(count) = option("--warm-tabs=").and_then(|v| v.parse().ok()) {
+            policy.warm_limit = count;
+            policy.mode = Mode::Custom;
+        }
+        if let Some(seconds) = option("--idle-seconds=").and_then(|v| v.parse::<u64>().ok()) {
+            policy.idle = Duration::from_secs(seconds.max(1));
+            policy.mode = Mode::Custom;
+        }
+        if let Some(value) = option("--budget-mib=") {
+            policy.budget = Budget::parse(value);
+            policy.mode = Mode::Custom;
+        }
+        policy
     }
 
     pub fn monitors_activity(&self) -> bool {
@@ -81,8 +117,9 @@ impl Policy {
     }
 
     // Only a complete private working set can trigger the optional soft budget.
-    pub fn sample(&mut self, resident: Option<usize>) {
-        self.pressure = match (self.budget, resident) {
+    pub fn sample(&mut self, resident: Option<usize>, physical: Option<Physical>) {
+        self.target = self.budget.target(physical);
+        self.pressure = match (self.target, resident) {
             (Some(limit), Some(bytes)) if self.pressure => bytes > limit - limit / 10,
             (Some(limit), Some(bytes)) => bytes > limit,
             _ => false,
@@ -216,6 +253,59 @@ mod tests {
     }
 
     #[test]
+    fn automatic_pressure_requires_both_readings_and_never_shortens_deadlines() {
+        use crate::budget::MIB;
+        let mut p = Policy::launch(&[]);
+        assert_eq!(p.mode, Mode::Balanced);
+        let ram = |available: u64| {
+            Some(Physical {
+                total: 8192 * MIB as u64,
+                available: available * MIB as u64,
+            })
+        };
+        let usage = Some(500 * MIB);
+        p.sample(usage, ram(4096));
+        assert_eq!(p.target, Some(1024 * MIB));
+        assert!(!p.pressure);
+        p.sample(usage, ram(1024));
+        assert!(p.pressure);
+        let now = Instant::now();
+        let pick = |p: &Policy, seconds| {
+            p.candidate(
+                [(3, State::Warm(now))].into_iter(),
+                now + Duration::from_secs(seconds),
+            )
+        };
+        assert_eq!(pick(&p, 299), None);
+        assert_eq!(pick(&p, 300), Some(3));
+        assert_eq!(p.deadline(now), Some(now + Duration::from_secs(1800)));
+        p.sample(None, ram(1024));
+        assert!(!p.pressure);
+        p.sample(usage, ram(1024));
+        p.sample(usage, None);
+        assert_eq!(p.target, None);
+        assert_eq!(pick(&p, 301), None);
+        p.sample(usage, ram(1024));
+        p.sample(usage, ram(4096));
+        assert!(!p.pressure);
+    }
+
+    #[test]
+    fn every_mode_has_an_explicit_budget_and_custom_limits_can_override_it() {
+        for (mode, budget) in [
+            ("performance", Budget::Off),
+            ("balanced", Budget::Automatic),
+            ("eco", Budget::Automatic),
+            ("custom", Budget::Automatic),
+        ] {
+            let mut p = Policy::launch(&[format!("--mode={mode}")]);
+            assert_eq!(p.budget, budget);
+            p = Policy::launch(&[format!("--mode={mode}"), "--budget-mib=auto".into()]);
+            assert_eq!((p.mode, p.budget), (Mode::Custom, Budget::Automatic));
+        }
+    }
+
+    #[test]
     fn pressure_has_hysteresis_and_requires_resident_data() {
         let mut p = Policy::launch(&["--budget-mib=100".into()]);
         let mib = 1024 * 1024;
@@ -224,17 +314,20 @@ mod tests {
             let items = [(1, State::Active), (2, State::Warm(now))];
             p.candidate(items.into_iter(), now + Duration::from_secs(301))
         };
-        p.sample(Some(100 * mib));
+        p.sample(Some(100 * mib), None);
         assert_eq!(pick(&p), None);
-        p.sample(Some(101 * mib));
+        p.sample(Some(101 * mib), None);
         assert_eq!(pick(&p), Some(2));
-        p.sample(Some(95 * mib));
+        p.sample(Some(95 * mib), None);
         assert_eq!(pick(&p), Some(2));
-        p.sample(Some(90 * mib));
+        p.sample(Some(90 * mib), None);
         assert_eq!(pick(&p), None);
-        p.sample(Some(101 * mib));
-        p.sample(None);
+        p.sample(Some(101 * mib), None);
+        p.sample(None, None);
         assert_eq!(pick(&p), None);
-        assert_eq!(Policy::launch(&["--budget-mib=0".into()]).budget, None);
+        assert_eq!(
+            Policy::launch(&["--budget-mib=0".into()]).budget,
+            Budget::Off
+        );
     }
 }
