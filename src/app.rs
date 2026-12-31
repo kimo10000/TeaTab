@@ -40,7 +40,7 @@ pub enum Action {
 pub enum Event {
     Environment(Result<Environment>),
     Created(u64, Result<Controller>),
-    Loading(u64, bool),
+    Loading(u64, u64, bool),
     Refresh(u64),
     Open(String),
     Action(Action),
@@ -92,8 +92,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
     let (x, y) = (lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32);
     unsafe {
         match msg {
-            WM_DESTROY => enqueue(hwnd, Event::Quit),
-            WM_CLOSE => enqueue(hwnd, Event::Quit),
+            WM_DESTROY | WM_CLOSE => enqueue(hwnd, Event::Quit),
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
@@ -127,6 +126,20 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
             WM_TIMER => enqueue(hwnd, Event::Memory),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_KILLFOCUS => enqueue(hwnd, Event::Blur),
             WM_LBUTTONUP | WM_MBUTTONUP => enqueue(hwnd, Event::Click(x, y, msg == WM_MBUTTONUP)),
+            WM_MOUSEWHEEL => {
+                let mut cursor = POINT { x, y };
+                if !ScreenToClient(hwnd, &mut cursor).as_bool()
+                    || cursor.y < 0
+                    || cursor.y >= 45 * GetDpiForWindow(hwnd) as i32 / 96
+                {
+                    return DefWindowProcW(hwnd, msg, wp, lp);
+                }
+                if (wp.0 >> 16) as i16 > 0 {
+                    enqueue(hwnd, Event::Action(Action::Prev));
+                } else {
+                    enqueue(hwnd, Event::Action(Action::Next));
+                }
+            }
             WM_MOUSEMOVE => {
                 let mut event = TRACKMOUSEEVENT {
                     cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -168,12 +181,61 @@ pub struct Tab {
     pub page: Option<Page>,
     opening: bool,
     pub loading: bool,
+    navigation_id: Option<u64>,
     pub back: bool,
     pub forward: bool,
     pub error: Option<String>,
 }
 
 impl Tab {
+    fn progress(&mut self, id: u64, start: bool) {
+        if start {
+            self.navigation_id = Some(id);
+            self.loading = true;
+        } else if self.navigation_id == Some(id) {
+            self.navigation_id = None;
+            self.loading = false;
+        }
+    }
+
+    fn source(&mut self, url: String) {
+        if !url.is_empty() {
+            self.url = url;
+        }
+    }
+
+    fn attach(&mut self, result: Result<Page>) {
+        self.opening = false;
+        match result {
+            Ok(page) => self.page = Some(page),
+            Err(e) => self.failed(e),
+        }
+    }
+
+    fn failed(&mut self, e: Error) {
+        if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+            eprintln!("Page operation failed: {e:?}");
+        }
+        self.opening = false;
+        self.loading = false;
+        self.navigation_id = None;
+        self.back = false;
+        self.forward = false;
+        self.page = None;
+        self.error = Some(format!(
+            "WebView2 error ({:#010x}). Reload to retry.",
+            e.code().0
+        ));
+    }
+
+    fn display(&mut self, area: RECT, visible: bool) {
+        if let Some(page) = &self.page
+            && let Err(error) = page.show(area, visible)
+        {
+            self.failed(error);
+        }
+    }
+
     pub fn caption(&self) -> &str {
         if self.error.is_some() {
             "Page unavailable"
@@ -234,15 +296,24 @@ fn run_window() -> Result<()> {
             return Err(Error::from_thread());
         }
         let dpi = GetDpiForSystem() as i32;
+        let mut work = RECT::default();
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(std::ptr::from_mut(&mut work).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )?;
+        let width = (1200 * dpi / 96).min(work.right - work.left - 24);
+        let height = (800 * dpi / 96).min(work.bottom - work.top - 24);
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             class.lpszClassName,
             w!("TeaTab"),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            (1200 * dpi / 96).min(GetSystemMetrics(SM_CXSCREEN) - 32),
-            (800 * dpi / 96).min(GetSystemMetrics(SM_CYSCREEN) - 60),
+            work.left + (work.right - work.left - width) / 2,
+            work.top + (work.bottom - work.top - height) / 2,
+            width,
+            height,
             None,
             None,
             Some(instance),
@@ -416,8 +487,8 @@ impl App {
                 true,
             )?;
         }
-        if let Some(page) = self.tabs.get(self.active).and_then(|t| t.page.as_ref()) {
-            page.show(l.page(), true)?;
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.display(l.page(), true);
         }
         self.dirty = true;
         Ok(())
@@ -453,16 +524,15 @@ impl App {
         if i >= self.tabs.len() {
             return Ok(());
         }
-        if let Some(t) = self.tabs.get(self.active)
-            && let Some(p) = &t.page
-            && self.active != i
+        if self.active != i
+            && let Some(t) = self.tabs.get_mut(self.active)
         {
-            p.show(self.layout.page(), false)?;
+            t.display(self.layout.page(), false);
         }
         self.active = i;
+        self.tabs[i].display(self.layout.page(), true);
         self.refresh(true)?;
         if let Some(p) = &self.tabs[i].page {
-            p.show(self.layout.page(), true)?;
             p.focus();
         } else if self.tabs[i].url.is_empty() {
             self.address();
@@ -516,32 +586,46 @@ impl App {
             let _ = SetFocus(Some(self.hwnd));
         }
         if let Some(p) = &tab.page {
-            p.navigate(&tab.url)?;
-            p.focus();
+            match p.navigate(&tab.url) {
+                Ok(()) => p.focus(),
+                Err(e) => {
+                    // A rejected navigation must not erase a live document.
+                    tab.loading = false;
+                    if let Ok((url, _, _, _)) = p.metadata() {
+                        tab.source(url);
+                    }
+                    Self::report(self.hwnd, e);
+                }
+            }
         } else if !tab.opening {
             if let Some(env) = &self.environment {
-                engine::open(env, self.hwnd, tab.id)?;
-                tab.opening = true;
+                match engine::open(env, self.hwnd, tab.id) {
+                    Ok(()) => tab.opening = true,
+                    Err(e) => tab.failed(e),
+                }
             } else if !self.starting {
                 match engine::start(self.hwnd) {
                     Ok(()) => self.starting = true,
-                    Err(e) => Self::failed(tab, e),
+                    Err(e) => tab.failed(e),
                 }
             }
         }
         self.refresh(true)
     }
 
-    fn failed(tab: &mut Tab, e: Error) {
+    fn report(hwnd: HWND, e: Error) {
         if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
-            eprintln!("Failed to start page: {e:?}");
+            eprintln!("Navigation command failed: {e:?}");
+        } else {
+            unsafe {
+                MessageBoxW(
+                    Some(hwnd),
+                    &HSTRING::from(format!("Navigation failed. {e}")),
+                    w!("TeaTab"),
+                    MB_ICONWARNING,
+                );
+            }
         }
-        tab.opening = false;
-        tab.loading = false;
-        tab.error = Some(format!(
-            "WebView2 failed ({:#010x}). Check the Evergreen runtime and retry.",
-            e.code().0
-        ));
     }
 
     fn action(&mut self, cmd: Action) -> Result<()> {
@@ -574,14 +658,17 @@ impl App {
             }
             Back | Forward | Reload | Stop => {
                 if let Some(p) = &tab.page {
-                    unsafe {
+                    let result = unsafe {
                         match cmd {
-                            Back if tab.back => p.web.GoBack()?,
-                            Forward if tab.forward => p.web.GoForward()?,
-                            Reload => p.web.Reload()?,
-                            Stop => p.web.Stop()?,
-                            _ => {}
+                            Back if tab.back => p.web.GoBack(),
+                            Forward if tab.forward => p.web.GoForward(),
+                            Reload => p.web.Reload(),
+                            Stop => p.web.Stop(),
+                            _ => Ok(()),
                         }
+                    };
+                    if let Err(error) = result {
+                        Self::report(self.hwnd, error);
                     }
                 } else if cmd == Reload && tab.error.is_some() {
                     self.go(tab.url.clone())?;
@@ -602,9 +689,9 @@ impl App {
                     match &env {
                         Ok(env) => match engine::open(env, self.hwnd, t.id) {
                             Ok(()) => t.opening = true,
-                            Err(e) => Self::failed(t, e),
+                            Err(e) => t.failed(e),
                         },
-                        Err(e) => Self::failed(t, e.clone()),
+                        Err(e) => t.failed(e.clone()),
                     }
                 }
                 self.environment = env.ok();
@@ -620,31 +707,27 @@ impl App {
                     return Ok(());
                 };
                 let t = &mut self.tabs[index];
-                t.opening = false;
-                match result.and_then(|c| Page::new(c, self.hwnd, id)) {
-                    Ok(p) => {
-                        p.show(self.layout.page(), index == self.active)?;
-                        p.navigate(&t.url)?;
-                        if index == self.active && unsafe { GetFocus() } != self.edit {
-                            p.focus();
-                        }
-                        t.page = Some(p);
+                let configured = result.and_then(|controller| {
+                    let page = Page::new(controller, self.hwnd, id)?;
+                    page.show(self.layout.page(), index == self.active)?;
+                    page.navigate(&t.url)?;
+                    if index == self.active && unsafe { GetFocus() } != self.edit {
+                        page.focus();
                     }
-                    Err(e) => Self::failed(t, e),
-                }
+                    Ok(page)
+                });
+                t.attach(configured);
                 self.refresh(false)?;
             }
-            Event::Loading(id, _) | Event::Refresh(id) => {
+            Event::Loading(id, _, _) | Event::Refresh(id) => {
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
-                    if let Event::Loading(_, loading) = evt {
-                        t.loading = loading;
+                    if let Event::Loading(_, nav, loading) = evt {
+                        t.progress(nav, loading);
                     }
                     if let Some(p) = &t.page
                         && let Ok((url, title, back, forward)) = p.metadata()
                     {
-                        if !url.is_empty() && url != "about:blank" {
-                            t.url = url;
-                        }
+                        t.source(url);
                         t.title = title;
                         t.back = back;
                         t.forward = forward;
@@ -675,7 +758,7 @@ impl App {
             Event::Move => {
                 if let Some(p) = &self.tabs[self.active].page {
                     unsafe {
-                        p.controller.NotifyParentWindowPositionChanged()?;
+                        let _ = p.controller.NotifyParentWindowPositionChanged();
                     }
                 }
             }
@@ -694,5 +777,52 @@ impl App {
             Event::Quit => self.running = false,
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_completions_do_not_hide_stop() {
+        let mut t = Tab::default();
+        t.progress(41, true);
+        t.progress(42, true);
+        t.progress(41, false);
+        assert!(t.loading);
+        t.progress(42, false);
+        assert!(!t.loading);
+    }
+
+    #[test]
+    fn blank_source_replaces_the_previous_origin() {
+        let mut t = Tab {
+            url: "https://example.org/".into(),
+            ..Default::default()
+        };
+        t.source("about:blank".into());
+        assert_eq!(t.url, "about:blank");
+    }
+
+    #[test]
+    fn failed_controller_does_not_close_its_neighbor() {
+        let mut tabs = [
+            Tab {
+                url: "https://example.org/".into(),
+                ..Default::default()
+            },
+            Tab {
+                url: "https://example.net/".into(),
+                loading: true,
+                ..Default::default()
+            },
+        ];
+        tabs[1].attach(Err(Error::from(E_FAIL)));
+        assert!(tabs[1].error.is_some());
+        assert_eq!(tabs[1].url, "https://example.net/");
+        assert!(!tabs[1].loading);
+        assert!(tabs[0].error.is_none());
+        assert_eq!(tabs[0].url, "https://example.org/");
     }
 }

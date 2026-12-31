@@ -22,17 +22,22 @@ pub fn resolve(input: &str) -> Option<String> {
     if host.contains('@') || s.contains("://") {
         return None;
     }
-    let local = host.split(':').next()?.eq_ignore_ascii_case("localhost")
-        || host.starts_with("127.")
-        || host.starts_with("[::1]");
-    if !host.contains(char::is_whitespace) && (local || host.contains('.') || host.starts_with('['))
+    if !host.contains(char::is_whitespace)
+        && (host.split(':').next()?.eq_ignore_ascii_case("localhost")
+            || host.contains('.')
+            || host.starts_with('['))
     {
-        let scheme = if local { "http" } else { "https" };
-        let candidate = format!("{scheme}://{s}");
-        if allowed(&candidate) {
-            return Some(Url::parse(&candidate).ok()?.into());
+        let mut candidate = Url::parse(&format!("https://{s}")).ok()?;
+        let local = match candidate.host()? {
+            url::Host::Domain(name) => name == "localhost",
+            url::Host::Ipv4(ip) => ip.is_loopback(),
+            url::Host::Ipv6(ip) => ip.is_loopback(),
+        };
+        if local {
+            // Reparse so that an explicit :443 on localhost is retained.
+            candidate = Url::parse(&format!("http://{s}")).ok()?;
         }
-        return None;
+        return allowed(candidate.as_str()).then(|| candidate.into());
     }
     if host.contains(':') || Url::parse(s).is_ok() {
         return None;
@@ -59,6 +64,17 @@ mod tests {
     }
 
     #[test]
+    fn loopback_defaults_never_apply_to_external_names() {
+        for name in ["127.example.com", "localhost.example", "127.0.0.1.example"] {
+            assert_eq!(resolve(name).unwrap(), format!("https://{name}/"));
+        }
+        assert_eq!(
+            resolve("localhost:443").as_deref(),
+            Some("http://localhost:443/")
+        );
+    }
+
+    #[test]
     fn encodes_search_without_interpreting_parameters() {
         let u = Url::parse(&resolve("rust & شاي?").unwrap()).unwrap();
         assert_eq!(
@@ -72,6 +88,8 @@ mod tests {
         for s in [
             "",
             "file:///C:/a",
+            "file://server/share",
+            "https://user@a.test",
             "edge://flags",
             "javascript:alert(1)",
             "data:text/html,hi",

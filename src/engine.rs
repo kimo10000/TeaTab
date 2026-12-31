@@ -126,7 +126,9 @@ impl Page {
                         if !navigation::allowed(&uri) && uri != "about:blank" {
                             a.SetCancel(true)?;
                         } else {
-                            enqueue(hwnd, Event::Loading(id, true));
+                            let mut nav = 0;
+                            a.NavigationId(&mut nav)?;
+                            enqueue(hwnd, Event::Loading(id, nav, true));
                         }
                     }
                     Ok(())
@@ -134,8 +136,12 @@ impl Page {
                 &mut token,
             )?;
             web.add_NavigationCompleted(
-                &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
-                    enqueue(hwnd, Event::Loading(id, false));
+                &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(a) = args {
+                        let mut nav = 0;
+                        a.NavigationId(&mut nav)?;
+                        enqueue(hwnd, Event::Loading(id, nav, false));
+                    }
                     Ok(())
                 })),
                 &mut token,

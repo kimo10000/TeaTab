@@ -63,14 +63,18 @@ impl Strip {
         let available = width - 64.;
         let count = tabs.min(((available / 80.) as usize).max(1));
         let step = (available / count as f32).min(220.);
-        let first = active.saturating_sub(count - 1);
+        let first = active.saturating_sub(count / 2).min(tabs - count);
         Self { first, count, step }
     }
     fn tab(&self, slot: usize) -> Rect {
         rect(10. + self.step * slot as f32, 6., self.step - 3., 34.)
     }
     fn close(&self, slot: usize) -> Rect {
-        rect(self.tab(slot).right - 29., 10., 25., 25.)
+        rect(self.tab(slot).right - 25., 10., 22., 25.)
+    }
+    fn caption(&self, slot: usize) -> Rect {
+        let left = self.tab(slot).left + if self.step >= 124. { 33. } else { 6. };
+        rect(left, 6., self.close(slot).left - left, 33.)
     }
     fn plus(&self) -> Rect {
         rect(14. + self.step * self.count as f32, 7., 32., 32.)
@@ -304,7 +308,7 @@ impl Canvas {
             } else if app.hover == Some(Action::Select(i)) {
                 self.fill(b, 8., 0xfaf4ee);
             }
-            let offset = if strip.step > 98. {
+            if strip.step >= 124. {
                 if t.url.is_empty() {
                     self.bitmap(rect(b.left + 10., 15., 16., 16.));
                 } else {
@@ -320,16 +324,8 @@ impl Canvas {
                         },
                     );
                 }
-                33.
-            } else {
-                8.
-            };
-            self.text(
-                t.caption(),
-                rect(b.left + offset, 6., strip.step - offset - 33., 33.),
-                &self.label,
-                INK,
-            );
+            }
+            self.text(t.caption(), strip.caption(k), &self.label, INK);
             if app.hover == Some(Action::Close(i)) {
                 self.fill(close, 6., HOVER);
             }
@@ -422,6 +418,21 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ten_tabs_have_room_for_numbered_titles() {
+        let strip = Strip::new(976., 10, 9);
+        let caption = strip.caption(9);
+        assert!(caption.right - caption.left >= 56.);
+        assert!(caption.right <= strip.close(9).left);
+    }
+
+    #[test]
+    fn overflowing_tabs_allow_mouse_traversal_in_both_directions() {
+        let strip = Strip::new(540., 10, 6);
+        assert!(strip.first < 6);
+        assert!(strip.first + strip.count > 7);
+    }
+
     #[test]
     fn tab_controls_fit_and_selected_tab_stays_visible() {
         for width in [540., 780., 1184., 1920.] {
