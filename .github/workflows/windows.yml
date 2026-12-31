@@ -49,6 +49,8 @@ jobs:
         run: cargo test --locked
       - name: Test critical mutations in a temporary copy
         run: ./scripts/Mutations.ps1
+      - name: Confirm clean tests after mutation checks
+        run: cargo test --locked
       - name: Release build
         run: cargo build --locked --release
       - name: Store build dependencies

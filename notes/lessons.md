@@ -7,3 +7,4 @@
 - Removing the username check originally left the credential test green because the password also caused rejection. Keep separate username-only and password cases.
 - Exited processes cannot provide a final CPU sample. Compare PID and process-start identities at both ends of the interval before averaging.
 - Avoid per-tab memory claims. A small host does not account for the rendering processes. Keep the host, WebView2 and whole tree visible in reports.
+- Reusing Cargo's target directory for a mutated crate allowed the last mutant test binary to run in a clean checkout. Keep both the source and the target directory inside the temporary mutation workspace. Rerun the ordinary tests afterwards.

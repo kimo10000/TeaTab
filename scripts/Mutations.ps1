@@ -2,6 +2,7 @@
 # Each mutant has to compile and fail its named assertion. A missing test or
 # compiler error is an infrastructure error, not a detected mutation.
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false # Expected nonzero test exits are verified below.
 Set-StrictMode -Version Latest
 $root = (Resolve-Path "$PSScriptRoot/..").Path
 $work = Join-Path ([IO.Path]::GetTempPath()) ("teatab-mutants-" + [guid]::NewGuid().ToString("N"))
@@ -27,7 +28,7 @@ try {
         }
         try {
             [IO.File]::WriteAllText($source,$text.Replace($before,$after))
-            $output = & cargo test --locked --manifest-path "$work/Cargo.toml" --target-dir "$root/target" --bin TeaTab $test -- --exact 2>&1 | Out-String
+            $output = & cargo test --locked --manifest-path "$work/Cargo.toml" --target-dir "$work/target" --bin TeaTab $test -- --exact 2>&1 | Out-String
             if ($LASTEXITCODE -eq 0 -or !$output.Contains("test $test ... FAILED") -or !$output.Contains("test result: FAILED")) {
                 throw "Undetected mutation or test harness error in $file ($before) $output"
             }
