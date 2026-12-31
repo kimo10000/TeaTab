@@ -13,3 +13,4 @@
 - In [PR run 52974702836](https://github.com/kimo10000/TeaTab/actions/runs/52974702836), a build tool predated its apparent Edge parent by 234 seconds. Check creation order on every parent link before including a process in memory or exit checks. Replaying all six captured samples isolated the unrelated process.
 - Holding the protection shortcut can send repeated key-down events in both the native field and the page. Check the previous key state in both paths.
 - Removing a background tab leaves the foreground title unchanged. Require a close confirmation alongside the absence of a document request.
+- A simulated PID replacement between enumeration and inspection passed the parent age check. Reject the sample if a process started after the snapshot began or enumeration ended unexpectedly.

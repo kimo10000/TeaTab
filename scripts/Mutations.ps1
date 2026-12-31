@@ -22,6 +22,7 @@ try {
     if ($IsWindows) {
         $mutations += ,@('memory.rs','pids.get(&parent)','pids.get(&root)','memory::tests::includes_host_and_deep_children_only_once')
         $mutations += ,@('memory.rs','entry.0 >= *start','true','memory::tests::stale_parent_link_cannot_inflate_the_budget')
+        $mutations += ,@('memory.rs','entry.0 > snapshot_time','false','memory::tests::replaced_process_invalidates_the_reading')
         $mutations += ,@('app.rs','submitted?;', 'let _ = submitted;', 'app::tests::rejected_navigation_preserves_address_without_querying_the_failed_controller')
         $mutations += ,@('app.rs','!self.protected','true','app::tests::suspension_respects_activity_protection_and_retry_delay')
     }
