@@ -18,6 +18,7 @@ try {
     )
     if ($IsWindows) {
         $mutations += ,@('memory.rs','pids.contains(&parent)','parent != 0','memory::tests::includes_host_and_deep_children_only_once')
+        $mutations += ,@('app.rs','submitted?;', 'let _ = submitted;', 'app::tests::rejected_navigation_preserves_address_without_querying_the_failed_controller')
     }
     foreach ($mutation in $mutations) {
         $file,$before,$after,$test = $mutation

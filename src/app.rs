@@ -198,6 +198,18 @@ impl Tab {
         }
     }
 
+    fn begin(&mut self, target: String, submitted: Result<()>) -> Result<()> {
+        submitted?;
+        // Live pages take their address and loading state from WebView2.
+        // Fragment changes can update the source without a loading event.
+        if self.page.is_none() {
+            self.error = None;
+            self.loading = true;
+            self.url = target;
+        }
+        Ok(())
+    }
+
     fn source(&mut self, url: String) {
         if !url.is_empty() {
             self.url = url;
@@ -579,24 +591,14 @@ impl App {
 
     fn go(&mut self, url: String) -> Result<()> {
         let tab = &mut self.tabs[self.active];
-        tab.error = None;
-        tab.loading = true;
-        tab.url = url;
         unsafe {
             let _ = SetFocus(Some(self.hwnd));
         }
-        if let Some(p) = &tab.page {
-            match p.navigate(&tab.url) {
-                Ok(()) => p.focus(),
-                Err(e) => {
-                    // A rejected navigation must not erase a live document.
-                    tab.loading = false;
-                    if let Ok((url, _, _, _)) = p.metadata() {
-                        tab.source(url);
-                    }
-                    Self::report(self.hwnd, e);
-                }
-            }
+        let submission = tab.page.as_ref().map_or(Ok(()), |p| p.navigate(&url));
+        if let Err(e) = tab.begin(url, submission) {
+            Self::report(self.hwnd, e);
+        } else if let Some(p) = &tab.page {
+            p.focus();
         } else if !tab.opening {
             if let Some(env) = &self.environment {
                 match engine::open(env, self.hwnd, tab.id) {
@@ -658,6 +660,14 @@ impl App {
             }
             Back | Forward | Reload | Stop => {
                 if let Some(p) = &tab.page {
+                    // End an address edit before following history. Otherwise
+                    // refresh preserves the old text after the page changes.
+                    if unsafe { GetFocus() } == self.edit {
+                        unsafe {
+                            let _ = SetFocus(Some(self.hwnd));
+                        }
+                        p.focus();
+                    }
                     let result = unsafe {
                         match cmd {
                             Back if tab.back => p.web.GoBack(),
@@ -803,6 +813,32 @@ mod tests {
         };
         t.source("about:blank".into());
         assert_eq!(t.url, "about:blank");
+    }
+
+    #[test]
+    fn navigation_while_awaiting_a_controller_keeps_the_latest_target() {
+        let mut tab = Tab::default();
+        tab.begin("https://example.org/".into(), Ok(())).unwrap();
+        tab.begin("https://example.net/".into(), Ok(())).unwrap();
+        assert_eq!(tab.url, "https://example.net/");
+        assert!(tab.loading);
+        assert_eq!(tab.navigation_id, None);
+    }
+
+    #[test]
+    fn rejected_navigation_preserves_address_without_querying_the_failed_controller() {
+        let mut tab = Tab {
+            url: "https://example.org/".into(),
+            ..Default::default()
+        };
+        tab.progress(7, true);
+        assert!(
+            tab.begin("https://other.example/".into(), Err(Error::from(E_FAIL)))
+                .is_err()
+        );
+        assert_eq!(tab.url, "https://example.org/");
+        assert!(tab.loading);
+        assert_eq!(tab.navigation_id, Some(7));
     }
 
     #[test]
