@@ -16,7 +16,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Check Windows toolchain and browser prerequisites
@@ -29,3 +29,25 @@ jobs:
           (Get-Item $edge).VersionInfo.FileVersion
           Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" | ForEach-Object { $_.VersionInfo.FileVersion }
           Get-Process | Where-Object Name -in 'explorer','msedge','msedgewebview2' | Select-Object Id, Name, SessionId
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: Release build
+        run: cargo build --locked --release
+      - name: Save portable build
+        uses: actions/upload-artifact@v6
+        with:
+          name: TeaTab-Windows-x64
+          path: target/release/TeaTab.exe
+          if-no-files-found: error
+      - name: Launch the native window
+        run: |
+          $env:TEATAB_PROFILE_DIR = Join-Path $env:RUNNER_TEMP 'native-smoke'
+          $browser = Start-Process .\target\release\TeaTab.exe -PassThru
+          Start-Sleep -Seconds 3
+          $browser.Refresh()
+          if ($browser.HasExited -or $browser.MainWindowTitle -ne 'New tab — TeaTab') { throw "No new tab. Title '$($browser.MainWindowTitle)' Exit $($browser.ExitCode)" }
+          if (!$browser.CloseMainWindow() -or !$browser.WaitForExit(10000) -or $browser.ExitCode -ne 0) { throw 'Failed clean exit' }

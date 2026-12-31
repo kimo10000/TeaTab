@@ -1,0 +1,35 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(any(windows, test))]
+mod navigation;
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("TeaTab requires Windows 10 or 11 and Microsoft Edge WebView2 Evergreen.");
+    std::process::exit(1);
+}
+
+#[cfg(windows)]
+mod app;
+#[cfg(windows)]
+mod chrome;
+#[cfg(windows)]
+mod engine;
+#[cfg(windows)]
+mod memory;
+
+#[cfg(windows)]
+fn main() {
+    use windows::{Win32::UI::WindowsAndMessaging::*, core::*};
+    if let Err(e) = app::run() {
+        unsafe {
+            MessageBoxW(
+                None,
+                &HSTRING::from(format!("TeaTab could not start.\n{e}")),
+                w!("TeaTab"),
+                MB_ICONERROR,
+            );
+        }
+        std::process::exit(1);
+    }
+}
