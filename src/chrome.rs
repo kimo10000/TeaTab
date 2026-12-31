@@ -1,6 +1,7 @@
 //! Native chrome uses device-independent coordinates. Drawing and hit testing
 //! share the same geometry, including the visible range of a crowded tab strip.
 use crate::app::{Action, App, icon};
+use crate::lifecycle::State;
 use windows::{
     Win32::{
         Foundation::{HWND, RECT},
@@ -308,7 +309,18 @@ impl Canvas {
             } else if app.hover == Some(Action::Select(i)) {
                 self.fill(b, 8., 0xfaf4ee);
             }
-            if strip.step >= 124. {
+            let mut caption = strip.caption(k);
+            if matches!(t.state, State::Lazy | State::Suspended) {
+                let x = b.left + if strip.step >= 124. { 12. } else { 6. };
+                if t.state == State::Suspended {
+                    self.fill(rect(x, 18., 3., 10.), 1., BRAND);
+                    self.fill(rect(x + 5., 18., 3., 10.), 1., BRAND);
+                } else {
+                    self.fill(rect(x, 18., 10., 10.), 5., FAINT);
+                    self.fill(rect(x + 2., 20., 6., 6.), 3., 0xf0e6dd);
+                }
+                caption.left = caption.left.max(x + 15.);
+            } else if strip.step >= 124. {
                 if t.url.is_empty() {
                     self.bitmap(rect(b.left + 10., 15., 16., 16.));
                 } else {
@@ -325,7 +337,11 @@ impl Canvas {
                     );
                 }
             }
-            self.text(t.caption(), strip.caption(k), &self.label, INK);
+            if t.protected {
+                self.fill(rect(b.left + 10., 36., b.right - b.left - 20., 2.), 1., BRAND);
+            }
+            let color = if t.state == State::Lazy { FAINT } else { INK };
+            self.text(t.caption(), caption, &self.label, color);
             if app.hover == Some(Action::Close(i)) {
                 self.fill(close, 6., HOVER);
             }

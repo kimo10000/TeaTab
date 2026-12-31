@@ -56,6 +56,7 @@ public sealed class TeaFixture : IDisposable
                 } else if (path.StartsWith("/done/") || path.StartsWith("/visible/")) {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
                 } else if (path.StartsWith("/page/") && int.TryParse(path.Substring(6), out int id)) {
+                    seen.AddOrUpdate(path, 1, (_,n) => n+1);
                     html = "<!doctype html><meta charset=utf-8><title>Fixture " + id +
                         "</title><style>body{font:16px Segoe UI;margin:8% auto;max-width:42em;color:#402117}" +
                         "a{color:#9d3512}</style><h1>Page " + id +

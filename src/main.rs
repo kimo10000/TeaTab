@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(any(windows, test))]
+mod lifecycle;
+#[cfg(any(windows, test))]
 mod navigation;
 
 #[cfg(not(windows))]

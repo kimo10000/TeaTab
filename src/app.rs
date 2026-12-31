@@ -1,9 +1,14 @@
 use crate::{
     chrome::{Canvas, Layout},
     engine::{self, Controller, Environment, Page},
+    lifecycle::{Policy, State},
     memory, navigation,
 };
-use std::{cell::RefCell, collections::VecDeque};
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 use windows::{
     Win32::{
         Foundation::*,
@@ -33,13 +38,23 @@ pub enum Action {
     Stop,
     Address,
     Submit,
+    Queue,
+    Protect,
     Escape,
     SelectAll,
+}
+
+impl Action {
+    pub fn accepts_key(self, flags: i32) -> bool {
+        // Bit 30 is the previous key state in both Win32 and WebView2.
+        !matches!(self, Self::Protect | Self::Queue) || flags & (1 << 30) == 0
+    }
 }
 
 pub enum Event {
     Environment(Result<Environment>),
     Created(u64, Result<Controller>),
+    Suspended(u64, u64, bool),
     Loading(u64, u64, bool),
     Refresh(u64),
     Open(String),
@@ -76,6 +91,7 @@ pub fn shortcut(key: u32) -> Option<Action> {
     use Action::*;
     match (ctrl, alt, key) {
         (true, false, 0x54) if !shift => Some(New),
+        (true, false, 0x4b) if shift => Some(Protect),
         (true, false, 0x57) => Some(CloseActive),
         (true, false, 0x4c) | (false, true, 0x44) | (false, false, 0x75) => Some(Address),
         (true, false, 0x09) => Some(if shift { Prev } else { Next }),
@@ -176,6 +192,9 @@ pub fn icon(px: i32) -> Result<HICON> {
 #[derive(Default)]
 pub struct Tab {
     id: u64,
+    pub state: State,
+    pub protected: bool,
+    retry_after: Option<Instant>,
     pub title: String,
     pub url: String,
     pub page: Option<Page>,
@@ -190,6 +209,9 @@ pub struct Tab {
 impl Tab {
     fn progress(&mut self, id: u64, start: bool) {
         if start {
+            if matches!(self.state, State::Suspended | State::Suspending(_)) {
+                self.state = State::Warm(Instant::now());
+            }
             self.navigation_id = Some(id);
             self.loading = true;
         } else if self.navigation_id == Some(id) {
@@ -248,6 +270,13 @@ impl Tab {
         }
     }
 
+    fn eligible(&self, now: Instant) -> bool {
+        matches!(self.state, State::Warm(_))
+            && !self.loading
+            && !self.protected
+            && self.retry_after.is_none_or(|retry| now >= retry)
+    }
+
     pub fn caption(&self) -> &str {
         if self.error.is_some() {
             "Page unavailable"
@@ -272,12 +301,20 @@ pub struct App {
     pub tabs: Vec<Tab>,
     pub active: usize,
     next_id: u64,
+    policy: Policy,
+    next_ticket: u64,
     environment: Option<Environment>,
     starting: bool,
     pub hover: Option<Action>,
     pub reading: String,
     running: bool,
     dirty: bool,
+}
+
+fn trace_state(id: u64, state: &str) {
+    if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+        eprintln!("Tab {id} {state}");
+    }
 }
 
 pub fn run() -> Result<()> {
@@ -354,6 +391,10 @@ fn run_window() -> Result<()> {
                 w!("Search Google or type an address").as_ptr() as isize
             )),
         );
+        let args: Vec<_> = std::env::args_os()
+            .skip(1)
+            .filter_map(|s| s.into_string().ok())
+            .collect();
         let mut app = App {
             hwnd,
             edit,
@@ -363,17 +404,26 @@ fn run_window() -> Result<()> {
             tabs: Vec::new(),
             active: 0,
             next_id: 1,
+            policy: Policy::launch(&args),
+            next_ticket: 1,
             environment: None,
             starting: false,
-            reading: memory::label(),
+            reading: memory::reading().0,
             hover: None,
             running: true,
             dirty: true,
         };
         app.resize()?;
-        for arg in std::env::args_os().skip(1) {
-            if let Some(url) = arg.to_str().filter(|s| navigation::allowed(s)) {
-                app.new_tab(Some(url.into()))?;
+        let load_all = args.iter().any(|arg| arg == "--load-all");
+        let mut urls = args
+            .into_iter()
+            .filter(|s| navigation::allowed(s))
+            .peekable();
+        while let Some(url) = urls.next() {
+            if load_all || urls.peek().is_none() {
+                app.new_tab(Some(url))?;
+            } else {
+                app.defer(url);
             }
         }
         if app.tabs.is_empty() {
@@ -434,7 +484,15 @@ impl App {
                     let key = msg.wParam.0 as u32;
                     let action = if msg.hwnd == self.edit {
                         match key {
-                            13 => Some(Action::Submit),
+                            13 => {
+                                let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
+                                let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
+                                Some(if ctrl && shift {
+                                    Action::Queue
+                                } else {
+                                    Action::Submit
+                                })
+                            }
                             27 => Some(Action::Escape),
                             65 if GetKeyState(VK_CONTROL.0 as i32) < 0 => Some(Action::SelectAll),
                             _ => shortcut(key),
@@ -443,7 +501,9 @@ impl App {
                         shortcut(key)
                     };
                     if let Some(action) = action {
-                        self.action(action)?;
+                        if action.accepts_key(msg.lParam.0 as i32) {
+                            self.action(action)?;
+                        }
                         continue;
                     }
                 }
@@ -540,8 +600,25 @@ impl App {
             && let Some(t) = self.tabs.get_mut(self.active)
         {
             t.display(self.layout.page(), false);
+            t.state.hide(Instant::now());
         }
         self.active = i;
+        let tab = &mut self.tabs[i];
+        tab.retry_after = None;
+        let previous = std::mem::take(&mut tab.state);
+        if previous == State::Lazy {
+            tab.title.clear();
+            let url = std::mem::take(&mut tab.url);
+            return self.go(url);
+        }
+        // Visibility also resumes WebView2 if explicit Resume fails.
+        if matches!(previous, State::Suspended | State::Suspending(_))
+            && let Some(page) = &tab.page
+            && page.resume().is_ok()
+            && matches!(page.suspended(), Ok(false))
+        {
+            trace_state(tab.id, "resumed");
+        }
         self.tabs[i].display(self.layout.page(), true);
         self.refresh(true)?;
         if let Some(p) = &self.tabs[i].page {
@@ -561,7 +638,11 @@ impl App {
             return Ok(());
         }
         let active = self.active == i;
-        self.tabs.remove(i);
+        let removed = self.tabs.remove(i);
+        if removed.state == State::Lazy {
+            trace_state(removed.id, "closed before loading");
+        }
+        drop(removed);
         if self.tabs.is_empty() {
             self.running = false;
         } else if active {
@@ -573,6 +654,22 @@ impl App {
             self.dirty = true;
         }
         Ok(())
+    }
+
+    fn defer(&mut self, url: String) {
+        let title = url::Url::parse(&url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        self.tabs.push(Tab {
+            id: self.next_id,
+            state: State::Lazy,
+            url,
+            title,
+            ..Default::default()
+        });
+        self.next_id += 1;
+        self.dirty = true;
     }
 
     fn new_tab(&mut self, url: Option<String>) -> Result<()> {
@@ -643,17 +740,26 @@ impl App {
             Next => self.select((i + 1) % n)?,
             Prev => self.select((i + n - 1) % n)?,
             Address | SelectAll => self.address(),
+            Protect => {
+                self.tabs[i].protected = !tab.protected;
+                self.dirty = true;
+            }
             Escape => {
                 self.set_url()?;
                 if let Some(p) = &tab.page {
                     p.focus();
                 }
             }
-            Submit => {
+            Submit | Queue => {
                 let mut buf = vec![0u16; 32769];
                 let n = unsafe { GetWindowTextW(self.edit, &mut buf) } as usize;
                 if let Some(url) = navigation::resolve(&String::from_utf16_lossy(&buf[..n])) {
-                    self.go(url)?;
+                    if cmd == Queue {
+                        self.defer(url);
+                        self.action(Escape)?;
+                    } else {
+                        self.go(url)?;
+                    }
                 } else {
                     self.address();
                 }
@@ -687,12 +793,63 @@ impl App {
         Ok(())
     }
 
+    fn suspend_oldest(&mut self) {
+        let now = Instant::now();
+        let candidates = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(i, tab)| *i != self.active && tab.page.is_some() && tab.eligible(now))
+            .map(|(i, tab)| (i, tab.state));
+        let Some(index) = self.policy.candidate(candidates, now) else {
+            return;
+        };
+        let tab = &mut self.tabs[index];
+        let Some(page) = &tab.page else {
+            return;
+        };
+        let ticket = self.next_ticket;
+        self.next_ticket += 1;
+        if matches!(page.suspend(self.hwnd, tab.id, ticket), Ok(true)) {
+            tab.state = State::Suspending(ticket);
+        } else {
+            tab.retry_after = Some(now + Duration::from_secs(60));
+        }
+    }
+
+    fn finish_suspend(&mut self, id: u64, ticket: u64, ok: bool) {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) else {
+            return;
+        };
+        let Some(page) = &tab.page else {
+            return;
+        };
+        let now = Instant::now();
+        let status = page.suspended();
+        let asleep = ok && matches!(status, Ok(true));
+        let awake = matches!(status, Ok(false));
+        if tab.state.finish(ticket, asleep, now) {
+            if asleep {
+                trace_state(id, "suspended");
+            } else {
+                if !awake {
+                    let _ = page.resume();
+                }
+                tab.retry_after = Some(now + Duration::from_secs(60));
+            }
+            self.dirty = true;
+        } else if !awake && matches!(tab.state, State::Active | State::Warm(_)) {
+            // Selection or navigation won the race with TrySuspend.
+            let _ = page.resume();
+        }
+    }
+
     fn handle(&mut self, evt: Event) -> Result<()> {
         match evt {
             Event::Environment(env) => {
                 self.starting = false;
                 for t in &mut self.tabs {
-                    if t.url.is_empty() || t.page.is_some() || t.opening {
+                    if t.state == State::Lazy || !t.loading || t.page.is_some() || t.opening {
                         continue;
                     }
                     match &env {
@@ -728,6 +885,7 @@ impl App {
                 t.attach(configured);
                 self.refresh(false)?;
             }
+            Event::Suspended(id, ticket, ok) => self.finish_suspend(id, ticket, ok),
             Event::Loading(id, _, _) | Event::Refresh(id) => {
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                     if let Event::Loading(_, nav, loading) = evt {
@@ -772,7 +930,9 @@ impl App {
                 }
             }
             Event::Memory => {
-                let reading = memory::label();
+                let (reading, resident) = memory::reading();
+                self.policy.sample(resident);
+                self.suspend_oldest();
                 if self.reading != reading {
                     self.reading = reading;
                     self.dirty = true;
@@ -792,6 +952,33 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suspension_respects_activity_protection_and_retry_delay() {
+        let now = Instant::now();
+        let mut tab = Tab::default();
+        assert!(!tab.eligible(now));
+        tab.state.hide(now);
+        assert!(tab.eligible(now));
+        tab.protected = true;
+        assert!(!tab.eligible(now));
+        tab.protected = false;
+        tab.progress(1, true);
+        assert!(!tab.eligible(now));
+        tab.progress(1, false);
+        let retry = now + Duration::from_secs(60);
+        tab.retry_after = Some(retry);
+        assert!(!tab.eligible(now));
+        assert!(tab.eligible(retry));
+    }
+
+    #[test]
+    fn holding_a_key_cannot_toggle_protection_or_queue_twice() {
+        for action in [Action::Protect, Action::Queue] {
+            assert!(action.accepts_key(1));
+            assert!(!action.accepts_key((1 << 30) | 1));
+        }
+    }
 
     #[test]
     fn late_completions_do_not_hide_stop() {

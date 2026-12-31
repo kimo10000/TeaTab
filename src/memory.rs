@@ -1,11 +1,12 @@
-//! Track descendants rather than matching all msedgewebview2.exe processes on the desktop.
-use std::{collections::HashSet, mem::size_of};
+//! Track descendants by process ID and creation time. Keep the verified handles
+//! open until the measurement finishes so a recycled PID cannot replace them.
+use std::{collections::HashMap, mem::size_of};
 use windows::Win32::{
-    Foundation::{CloseHandle, HANDLE},
+    Foundation::{CloseHandle, FILETIME, HANDLE},
     System::{
         Diagnostics::ToolHelp::*,
         ProcessStatus::*,
-        Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
 };
 
@@ -19,22 +20,46 @@ impl Drop for Owned {
     }
 }
 
-fn descendants(root: u32, edges: &[(u32, u32)]) -> HashSet<u32> {
-    let mut pids = HashSet::from([root]);
+fn descendants<T>(
+    root: u32,
+    edges: &[(u32, u32)],
+    mut inspect: impl FnMut(u32) -> Option<(u64, T)>,
+) -> Option<HashMap<u32, (u64, T)>> {
+    let mut pids = HashMap::from([(root, inspect(root)?)]);
     loop {
         let before = pids.len();
         for &(parent, child) in edges {
-            if pids.contains(&parent) {
-                pids.insert(child);
+            if pids.contains_key(&child) {
+                continue;
+            }
+            let Some((start, _)) = pids.get(&parent) else {
+                continue;
+            };
+            let entry = inspect(child)?;
+            if entry.0 >= *start {
+                pids.insert(child, entry);
             }
         }
         if before == pids.len() {
-            return pids;
+            return Some(pids);
         }
     }
 }
 
-fn tree() -> Option<HashSet<u32>> {
+fn inspect(id: u32) -> Option<(u64, Owned)> {
+    unsafe {
+        let handle = Owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?);
+        let mut created = FILETIME::default();
+        let mut exit = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        GetProcessTimes(handle.0, &mut created, &mut exit, &mut kernel, &mut user).ok()?;
+        let time = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+        Some((time, handle))
+    }
+}
+
+fn tree() -> Option<HashMap<u32, (u64, Owned)>> {
     unsafe {
         let snapshot = Owned(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?);
         let mut e = PROCESSENTRY32W {
@@ -49,15 +74,14 @@ fn tree() -> Option<HashSet<u32>> {
                 break;
             }
         }
-        Some(descendants(std::process::id(), &edges))
+        descendants(std::process::id(), &edges, inspect)
     }
 }
 
 fn measure() -> Option<(usize, bool)> {
     let (mut resident, mut commit, mut modern) = (0, 0, true);
-    for id in tree()? {
+    for (_, handle) in tree()?.into_values() {
         unsafe {
-            let handle = Owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?);
             let mut info = PROCESS_MEMORY_COUNTERS_EX2::default();
             let ptr = std::ptr::from_mut(&mut info).cast();
             let size = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
@@ -82,30 +106,38 @@ fn measure() -> Option<(usize, bool)> {
     })
 }
 
-pub fn label() -> String {
+pub fn reading() -> (String, Option<usize>) {
     match measure() {
-        Some((bytes, resident)) => format!(
-            "{:.0} MiB {}",
-            bytes as f64 / 1048576.0,
-            if resident { "RAM" } else { "commit" }
-        ),
-        None => "RAM unavailable".to_string(),
+        Some((bytes, resident)) => {
+            let kind = if resident { "RAM" } else { "commit" };
+            let label = format!("{:.0} MiB {kind}", bytes as f64 / 1048576.0);
+            (label, resident.then_some(bytes))
+        }
+        None => ("RAM unavailable".to_string(), None),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn includes_host_and_deep_children_only_once() {
-        assert_eq!(
-            descendants(
-                10,
-                &[(30, 40), (90, 21), (20, 30), (10, 20), (20, 30), (4, 10)]
-            ),
-            HashSet::from([10, 20, 30, 40])
-        );
+        let edges = [(30, 40), (90, 21), (20, 30), (10, 20), (20, 30), (4, 10)];
+        let found = descendants(10, &edges, |_| Some((1, ()))).unwrap();
+        let ids: HashSet<_> = found.into_keys().collect();
+        assert_eq!(ids, HashSet::from([10, 20, 30, 40]));
+    }
+
+    #[test]
+    fn stale_parent_link_cannot_inflate_the_budget() {
+        let edges = [(2, 5), (3, 4), (2, 3), (1, 2)];
+        let started = [0, 10, 20, 15, 30, 20];
+        let found = descendants(1, &edges, |id| Some((started[id as usize], ()))).unwrap();
+        let ids: HashSet<_> = found.into_keys().collect();
+        assert_eq!(ids, HashSet::from([1, 2, 5]));
+        assert!(descendants(1, &edges, |id| (id == 1).then_some((10, ()))).is_none());
     }
 
     #[test]

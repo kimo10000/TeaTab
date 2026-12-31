@@ -200,7 +200,11 @@ impl Page {
                         ) && let Some(cmd) = shortcut(vk)
                         {
                             a.SetHandled(true)?;
-                            enqueue(hwnd, Event::Action(cmd));
+                            let mut flags = 0;
+                            a.KeyEventLParam(&mut flags)?;
+                            if cmd.accepts_key(flags) {
+                                enqueue(hwnd, Event::Action(cmd));
+                            }
                         }
                     }
                     Ok(())
@@ -230,6 +234,40 @@ impl Page {
 
     pub fn navigate(&self, url: &str) -> Result<()> {
         unsafe { self.web.Navigate(&HSTRING::from(url)) }
+    }
+
+    pub fn suspend(&self, hwnd: HWND, id: u64, ticket: u64) -> Result<bool> {
+        unsafe {
+            let mut visible = BOOL::default();
+            self.controller.IsVisible(&mut visible)?;
+            let mut audio = BOOL::default();
+            let media = self.web.cast::<ICoreWebView2_8>()?;
+            media.IsDocumentPlayingAudio(&mut audio)?;
+            if visible.as_bool() || audio.as_bool() {
+                return Ok(false);
+            }
+            let callback = TrySuspendCompletedHandler::create(Box::new(move |status, ok| {
+                let confirmed = status.is_ok() && ok;
+                enqueue(hwnd, Event::Suspended(id, ticket, confirmed));
+                Ok(())
+            }));
+            self.web.cast::<ICoreWebView2_3>()?.TrySuspend(&callback)?;
+            Ok(true)
+        }
+    }
+
+    pub fn suspended(&self) -> Result<bool> {
+        unsafe {
+            let mut suspended = BOOL::default();
+            self.web
+                .cast::<ICoreWebView2_3>()?
+                .IsSuspended(&mut suspended)?;
+            Ok(suspended.as_bool())
+        }
+    }
+
+    pub fn resume(&self) -> Result<()> {
+        unsafe { self.web.cast::<ICoreWebView2_3>()?.Resume() }
     }
 
     pub fn metadata(&self) -> Result<(String, String, bool, bool)> {

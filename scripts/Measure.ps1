@@ -7,7 +7,8 @@ param(
     [ValidateRange(1,20)][int]$Rounds = 2,
     [ValidateRange(3,120)][int]$Samples = 5,
     [ValidateRange(3,120)][int]$SettleSeconds = 10,
-    [switch]$CaptureWindow
+    [switch]$CaptureWindow,
+    [switch]$ExerciseBudget
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -115,6 +116,34 @@ function Test-Navigation($Process, [string]$Origin, [TeaFixture]$Server) {
     Write-Host "Closed all ten tabs using their close buttons"
 }
 
+function Test-Lifecycle($Process, [TeaFixture]$Server, [int]$Round) {
+    $window = $Process.MainWindowHandle
+    Wait-Title $Process 10
+    foreach ($id in 1..9) {
+        if ($Server.Visits("/page/$id") -ne 0) { throw "Deferred page $id loaded before selection" }
+    }
+    Write-Host 'Nine background URLs made no document requests before selection'
+    [TeaFixture]::Tab($window, 8, 10, $false, 9)
+    Wait-Title $Process 9
+    Wait-Condition { $Server.Visits('/done/9') -eq 1 } 'first deferred page'
+    # Allow two timer ticks and the asynchronous callback. Check the runtime
+    # confirmation after the process closes its redirected diagnostic stream.
+    Start-Sleep -Seconds 6
+    if ($CaptureWindow -and $Round -eq 1) {
+        Save-Window $Process "$dir\TeaTab-suspended.png"
+    }
+    $before = $Server.Visits('/visible/10')
+    [TeaFixture]::Tab($window, 9, 10, $false, 8)
+    Wait-Title $Process 10
+    Wait-Condition { $Server.Visits('/visible/10') -gt $before } 'resumed page visibility'
+    [TeaFixture]::Tab($window, 8, 10, $true, 9)
+    [TeaFixture]::Tab($window, 7, 9, $true, 8)
+    Wait-Title $Process 10
+    if ($Server.Visits('/page/10') -ne 1 -or $Server.Visits('/page/9') -ne 1) {
+        throw 'Returning to a tab caused a new navigation'
+    }
+}
+
 function Get-Tree([int]$RootId) {
     $all = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property Name,IDProcess,CreatingProcessID,WorkingSetPrivate,PercentProcessorTime,Timestamp_Sys100NS,ElapsedTime)
     Select-ProcessTree $RootId $all
@@ -127,7 +156,7 @@ function Save-Samples($Process, [int]$Round, [string]$Browser, [int]$Tabs) {
         if ($sample -gt 0) { Start-Sleep -Milliseconds 1100 }
         $tree = @(Get-Tree $Process.Id)
         if ($Process.HasExited -or $Process.Id -notin $tree.IDProcess) { throw "$Browser lost its root process" }
-        if ($Browser -eq 'TeaTab' -and $Tabs -gt 0 -and !($tree.Name -match '^msedgewebview2')) {
+        if ($Browser -like 'TeaTab*' -and $Tabs -gt 0 -and !($tree.Name -match '^msedgewebview2')) {
             throw 'Expected WebView2 descendants'
         }
         if ($Browser -eq 'TeaTab' -and $Tabs -eq 0 -and $tree.Count -ne 1) { throw 'Unexpected process for native empty tab' }
@@ -176,16 +205,31 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
     $server = [TeaFixture]::new()
     $origin = "http://127.0.0.1:$($server.Port)"
     $oldProfile = $env:TEATAB_PROFILE_DIR
+    $oldDiagnostics = $env:TEATAB_DIAGNOSTICS
+    $lazy = $Browser -eq 'TeaTab-Lazy'
+    $log = if ($lazy) { "$dir\lazy-$Round.log" } else { "$dir\launch-$Round-$Pages.log" }
     $proc = $null
     $clean = $false
     try {
         $urls = @()
-        for ($i=1; $i -le $Pages; $i++) { $urls += "$origin/page/$i" }
+        $slots = if ($lazy) { 10 } else { $Pages }
+        for ($i=1; $i -le $slots; $i++) { $urls += "$origin/page/$i" }
         $start = @{ PassThru=$true; FilePath=$TeaTab }
-        if ($Browser -eq 'TeaTab') {
-            $start.RedirectStandardError = "$dir\launch-$Round-$Pages.log"
+        if ($Browser -like 'TeaTab*') {
+            $start.RedirectStandardError = $log
             $env:TEATAB_PROFILE_DIR = $profile
-            if ($Pages) { $start.ArgumentList = $urls }
+            if ($lazy) {
+                $env:TEATAB_DIAGNOSTICS = '1'
+                if ($ExerciseBudget -and $Round % 2 -eq 0) {
+                    Write-Host 'Suspension trigger: private working set above 1 MiB, no count limit'
+                    $start.ArgumentList = @('--mode=performance','--budget-mib=1','--idle-seconds=1') + $urls
+                } else {
+                    Write-Host 'Suspension trigger: zero warm tabs, no memory limit'
+                    $start.ArgumentList = @('--warm-tabs=0','--idle-seconds=1') + $urls
+                }
+            } elseif ($Pages) {
+                $start.ArgumentList = @('--load-all','--mode=performance') + $urls
+            }
         } else {
             $start.FilePath = $Edge
             if (!$Pages) { $urls = @('about:blank') }
@@ -201,6 +245,7 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
         } 'main window'
         [TeaFixture]::Place($proc.MainWindowHandle)
         Wait-Condition {
+            if ($lazy) {return $server.Visits('/done/10') -gt 0}
             for ($i=1; $i -le $Pages; $i++) {
                 if ($server.Visits("/done/$i") -lt 1) {return $false}
             }
@@ -211,12 +256,13 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
         if ($Pages -and $viewport -notmatch '^[1-9]\d*x[1-9]\d*$') {
             throw "Missing visible viewport for $Browser with $Pages pages"
         }
-        if ($Pages -and $Browser -eq 'TeaTab') {
+        if ($Pages -and $Browser -like 'TeaTab*') {
             [TeaFixture]::CheckPageBounds($proc.MainWindowHandle, $viewport)
         }
         [pscustomobject]@{Browser=$Browser;Round=$Round;Pages=$Pages;Viewport=$viewport} |
             Export-Csv "$dir\viewports.csv" -Append -NoTypeInformation
         $tracked = Save-Samples $proc $Round $Browser $Pages
+        if ($lazy) { Test-Lifecycle $proc $server $Round }
         if ($CaptureWindow -and $Browser -eq 'TeaTab' -and $Round -eq 1) {
             Save-Window $proc "$dir\TeaTab-$Pages.png"
         }
@@ -249,11 +295,25 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
             Where-Object { $_.Name -in 'msedge.exe','msedgewebview2.exe','TeaTab.exe' -and $_.CommandLine -like "*$profile*" })
         if ($leftovers.Count) { throw "Remaining profile processes $($leftovers.ProcessId)" }
         $clean = $true
+        if ($lazy) {
+            $trace = [IO.File]::ReadAllText($log)
+            if ($trace -notmatch '(?s)Tab 10 suspended\s+.*?Tab 10 resumed') {
+                throw 'WebView2 did not confirm suspension and resume'
+            }
+            if ($trace -notmatch '(?m)^Tab 8 closed before loading\s*$') {
+                throw 'Deferred tab close was not observed'
+            }
+            foreach ($id in 1..8) {
+                if ($server.Visits("/page/$id") -ne 0) { throw "Untouched tab $id issued a request" }
+            }
+            Write-Host 'WebView2 confirmed suspension and resume without reload'
+        }
         Write-Host "$Browser clean exit verified"
     } finally {
         $server.Dispose()
-        if ($Browser -eq 'TeaTab' -and (Test-Path "$dir\launch-$Round-$Pages.log")) { Get-Content "$dir\launch-$Round-$Pages.log" | Write-Host }
+        if ($Browser -like 'TeaTab*' -and (Test-Path $log)) { Get-Content $log | Write-Host }
         $env:TEATAB_PROFILE_DIR = $oldProfile
+        $env:TEATAB_DIAGNOSTICS = $oldDiagnostics
         if ($null -ne $proc) {
             if (!$proc.HasExited) { $null = $proc.CloseMainWindow() }
             $proc.Dispose()
@@ -281,8 +341,11 @@ function Save-Window($Process,[string]$Path) {
     edge = (Get-Item $Edge).VersionInfo.FileVersion
     webview2Installed = @(Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" | ForEach-Object { $_.VersionInfo.FileVersion })
     zero = 'Zero content pages. Native new tab vs Edge about:blank'
+    deferred = 'TeaTab-Lazy has 1 loaded page and 9 deferred URLs. It is separate from the fully loaded comparison.'
+    exerciseBudgetOnEvenRounds = [bool]$ExerciseBudget
 } | ConvertTo-Json | Set-Content "$dir\environment.json"
 for ($round=1; $round -le $Rounds; $round++) {
+    Invoke-Case 'TeaTab-Lazy' $round 1
     $order = if ($round % 2) { 'TeaTab','Edge' } else { 'Edge','TeaTab' }
     foreach ($browser in $order) {
         foreach ($pages in 0,1,10) { Invoke-Case $browser $round $pages }

@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    branches: [main, milestone-1]
+    branches: [main, milestone-1, milestone-2]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -69,7 +69,7 @@ jobs:
           if ($browser.HasExited -or $browser.MainWindowTitle -ne 'New tab — TeaTab') { throw "No new tab. Title '$($browser.MainWindowTitle)' Exit $($browser.ExitCode)" }
           if (!$browser.CloseMainWindow() -or !$browser.WaitForExit(10000) -or $browser.ExitCode -ne 0) { throw 'Failed clean exit' }
       - name: Exercise native navigation and measure both process trees
-        run: ./scripts/Measure.ps1 -CaptureWindow
+        run: ./scripts/Measure.ps1 -CaptureWindow -ExerciseBudget
       - name: Save raw measurements and native screenshots
         if: always()
         uses: actions/upload-artifact@v6
