@@ -110,6 +110,9 @@ impl Layout {
             bottom: self.size.height as i32,
         }
     }
+    fn memory(&self) -> Rect {
+        rect(self.width - 135., 54., 124., 31.)
+    }
     fn address(&self) -> Rect {
         rect(120., 51., self.width - 266., 37.)
     }
@@ -160,6 +163,9 @@ impl Layout {
             if enabled && contains(rect, x, y) {
                 return Some(cmd);
             }
+        }
+        if contains(self.memory(), x, y) {
+            return Some(Action::Options);
         }
         let t = &app.tabs[app.active];
         if contains(self.address(), x, y) || (t.url.is_empty() && contains(self.start(), x, y)) {
@@ -345,7 +351,7 @@ impl Canvas {
                     );
                 }
             }
-            if t.protected {
+            if t.protected || t.site_protected {
                 self.fill(
                     rect(b.left + 10., 36., b.right - b.left - 20., 2.),
                     1.,
@@ -386,13 +392,24 @@ impl Canvas {
             WHITE,
         );
         self.text("\u{e721}", rect(123., 52., 30., 35.), &self.glyph, FAINT);
-        self.fill(rect(w - 135., 54., 124., 31.), 10., 0xfcf1e7);
-        self.text(
-            &app.reading,
-            rect(w - 135., 54., 124., 31.),
-            &self.center,
-            BRAND,
+        let chip = l.memory();
+        self.fill(
+            chip,
+            10.,
+            if app.hover == Some(Action::Options) {
+                HOVER
+            } else {
+                0xfcf1e7
+            },
         );
+        let mut text = chip;
+        text.right -= 12.;
+        self.text(&app.reading, text, &self.center, BRAND);
+        for i in 0..4 {
+            let d = i as f32;
+            self.fill(rect(chip.right - 16. + d, 68. + d, 1.5, 1.5), 0.5, BRAND);
+            self.fill(rect(chip.right - 10. - d, 68. + d, 1.5, 1.5), 0.5, BRAND);
+        }
         if selected.page.is_none() {
             let x = w / 2.;
             let y = l.center();

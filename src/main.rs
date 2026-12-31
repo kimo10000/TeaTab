@@ -6,6 +6,8 @@ mod budget;
 mod lifecycle;
 #[cfg(any(windows, test))]
 mod navigation;
+#[cfg(any(windows, test))]
+mod sites;
 
 #[cfg(not(windows))]
 fn main() {
@@ -23,6 +25,8 @@ mod chrome;
 mod engine;
 #[cfg(windows)]
 mod memory;
+#[cfg(windows)]
+mod menu;
 #[cfg(windows)]
 mod recovery;
 

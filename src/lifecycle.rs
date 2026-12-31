@@ -16,6 +16,7 @@ pub enum State {
     Warm(Instant),
     Suspending(u64),
     Suspended,
+    Waking(Instant),
     Unloaded(Position),
 }
 
@@ -24,6 +25,15 @@ impl State {
         if *self == Self::Active {
             *self = Self::Warm(now);
         }
+    }
+
+    pub fn wake(&mut self, confirmed: bool, now: Instant) {
+        // Revoke an in-flight suspension ticket even if Resume itself fails.
+        *self = if confirmed {
+            State::Warm(now)
+        } else {
+            State::Waking(now + Duration::from_secs(10))
+        };
     }
 
     /// A late callback must never change a reselected tab or a newer request.
@@ -108,7 +118,7 @@ impl Policy {
         policy
     }
 
-    pub fn monitors_activity(&self) -> bool {
+    pub fn unloading_enabled(&self) -> bool {
         self.unload.is_some()
     }
 
@@ -172,15 +182,15 @@ mod tests {
         let balanced = Policy::launch(&[]);
         let eco = config("--mode=eco");
         let performance = config("--mode=performance");
-        assert!(balanced.monitors_activity());
+        assert!(balanced.unloading_enabled());
         assert_eq!(
             balanced.deadline(start),
             Some(start + Duration::from_secs(1800))
         );
         assert_eq!(eco.deadline(start), Some(start + Duration::from_secs(300)));
         assert_eq!(performance.deadline(start), None);
-        assert!(!config("--unload-seconds=0").monitors_activity());
-        assert!(!config("--unload-seconds=-3").monitors_activity());
+        assert!(!config("--unload-seconds=0").unloading_enabled());
+        assert!(!config("--unload-seconds=-3").unloading_enabled());
         let p = config("--unload-seconds=2");
         let tabs = [State::Unloaded(Position::default()), State::Warm(start)];
         assert_eq!(p.candidate(tabs.into_iter().enumerate(), start), None);
@@ -190,6 +200,21 @@ mod tests {
         discarded.hide(later);
         assert!(!discarded.finish(7, true, later));
         assert_eq!(discarded, tabs[0]);
+    }
+
+    #[test]
+    fn unavailable_resume_invalidates_the_pending_ticket_before_retry() {
+        let now = Instant::now();
+        let mut state = State::Suspending(37);
+        state.wake(false, now);
+        assert!(!state.finish(37, true, now));
+        assert!(!matches!(state, State::Warm(_) | State::Suspended));
+        state.wake(true, now);
+        assert_eq!(state, State::Warm(now));
+        state = State::Suspending(38);
+        assert!(state.finish(38, false, now));
+        state.wake(false, now);
+        assert!(matches!(state, State::Waking(_)));
     }
 
     #[test]

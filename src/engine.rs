@@ -77,7 +77,7 @@ impl Drop for Page {
 }
 
 impl Page {
-    pub fn new(controller: Controller, hwnd: HWND, id: u64, monitor: bool) -> Result<Self> {
+    pub fn new(controller: Controller, hwnd: HWND, id: u64) -> Result<Self> {
         unsafe {
             let web = controller.CoreWebView2()?;
             let page = Self {
@@ -105,7 +105,9 @@ impl Page {
                 ));
             }
             // Web content gets no bridge, startup script or native protocol access.
-            if !monitor || page.activity.install(web).is_err() {
+            // A mode change can enable unloading later. Observe the original
+            // request from the start, even in Performance mode.
+            if page.activity.install(web).is_err() {
                 page.activity.block();
             }
             let mut token = 0;
@@ -269,7 +271,11 @@ impl Page {
         unsafe { self.web.Navigate(&HSTRING::from(url)) }
     }
 
-    pub fn suspend(&self, hwnd: HWND, id: u64, ticket: u64) -> Result<bool> {
+    pub fn suspend(&self, hwnd: HWND, id: u64, ticket: u64, expected: &str) -> Result<bool> {
+        // Do not suspend over an unseen redirect to a protected host.
+        if self.metadata()?.0 != expected {
+            return Ok(false);
+        }
         unsafe {
             let mut visible = BOOL::default();
             self.controller.IsVisible(&mut visible)?;
