@@ -1,0 +1,85 @@
+name: Windows
+on:
+  push:
+    branches: [main, milestone-1]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      TEATAB_DIAGNOSTICS: 1
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check Windows toolchain and browser prerequisites
+        run: |
+          [Environment]::OSVersion.VersionString
+          rustup show
+          cargo -V
+          rustc -V
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          (Get-Item $edge).VersionInfo.FileVersion
+          Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" | ForEach-Object { $_.VersionInfo.FileVersion }
+          Get-Process | Where-Object Name -in 'explorer','msedge','msedgewebview2' | Select-Object Id, Name, SessionId
+      - name: Restore build dependencies
+        id: build-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: target
+          key: windows-msvc-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}-1
+      - name: Check project decisions and browser safeguards
+        run: ./scripts/Verify.ps1
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: Test critical mutations in a temporary copy
+        run: ./scripts/Mutations.ps1
+      - name: Confirm clean tests after mutation checks
+        run: cargo test --locked
+      - name: Release build
+        run: cargo build --locked --release
+      - name: Store build dependencies
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: target
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      - name: Launch the native window
+        run: |
+          $env:TEATAB_PROFILE_DIR = Join-Path $env:RUNNER_TEMP 'native-smoke'
+          $browser = Start-Process .\target\release\TeaTab.exe -PassThru -RedirectStandardError startup.log
+          Start-Sleep -Seconds 3
+          $browser.Refresh()
+          Get-Content startup.log
+          if ($browser.HasExited -or $browser.MainWindowTitle -ne 'New tab — TeaTab') { throw "No new tab. Title '$($browser.MainWindowTitle)' Exit $($browser.ExitCode)" }
+          if (!$browser.CloseMainWindow() -or !$browser.WaitForExit(10000) -or $browser.ExitCode -ne 0) { throw 'Failed clean exit' }
+      - name: Exercise native navigation and measure both process trees
+        run: ./scripts/Measure.ps1 -CaptureWindow
+      - name: Save raw measurements and native screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: TeaTab-measurements
+          path: measurements/
+          if-no-files-found: warn
+      - name: Save portable build
+        uses: actions/upload-artifact@v6
+        with:
+          name: TeaTab-Windows-x64
+          path: target/release/TeaTab.exe
+          if-no-files-found: error

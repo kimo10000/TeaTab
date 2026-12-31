@@ -1,0 +1,253 @@
+//! COM callbacks run on the UI apartment. Post work back to the event loop so
+//! that closing or switching a tab never re-enters WebView2 inside a callback.
+use crate::{
+    app::{Event, enqueue, shortcut},
+    navigation,
+};
+use std::path::PathBuf;
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::{
+    Win32::Foundation::{E_FAIL, HWND, RECT},
+    core::{BOOL, Error, HSTRING, Interface, PCWSTR, PWSTR, Result},
+};
+
+pub type Environment = ICoreWebView2Environment;
+pub type Controller = ICoreWebView2Controller;
+
+pub fn start(hwnd: HWND) -> Result<()> {
+    let profile = std::env::var_os("TEATAB_PROFILE_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA")
+                .map(|p| PathBuf::from(p).join("TeaTab").join("Profile"))
+        })
+        .ok_or_else(|| Error::new(E_FAIL, "Missing LocalAppData"))?;
+    std::fs::create_dir_all(&profile)?;
+    let callback =
+        CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |status, env| {
+            enqueue(
+                hwnd,
+                Event::Environment(status.and_then(|_| env.ok_or_else(|| Error::from(E_FAIL)))),
+            );
+            Ok(())
+        }));
+    unsafe {
+        CreateCoreWebView2EnvironmentWithOptions(
+            PCWSTR::null(),
+            &HSTRING::from(profile.as_os_str()),
+            None,
+            &callback,
+        )
+    }
+}
+
+pub fn open(env: &Environment, hwnd: HWND, id: u64) -> Result<()> {
+    let callback = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
+        move |status, controller| {
+            enqueue(
+                hwnd,
+                Event::Created(
+                    id,
+                    status.and_then(|_| controller.ok_or_else(|| Error::from(E_FAIL))),
+                ),
+            );
+            Ok(())
+        },
+    ));
+    unsafe { env.CreateCoreWebView2Controller(hwnd, &callback) }
+}
+
+pub struct Page {
+    pub controller: Controller,
+    pub web: ICoreWebView2,
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        // Close releases all controller event handlers as well as the view.
+        unsafe {
+            let _ = self.controller.Close();
+        }
+    }
+}
+
+impl Page {
+    pub fn new(controller: Controller, hwnd: HWND, id: u64) -> Result<Self> {
+        unsafe {
+            let web = controller.CoreWebView2()?;
+            let page = Self { controller, web };
+            page.controller.SetIsVisible(false)?;
+            let web = &page.web;
+            let settings = web.Settings()?;
+            settings.SetIsWebMessageEnabled(false)?;
+            settings.SetAreHostObjectsAllowed(false)?;
+            let form = settings.cast::<ICoreWebView2Settings4>()?;
+            form.SetIsPasswordAutosaveEnabled(false)?;
+            form.SetIsGeneralAutofillEnabled(false)?;
+            let rep = settings.cast::<ICoreWebView2Settings8>()?;
+            rep.SetIsReputationCheckingRequired(true)?;
+            let mut required = BOOL::default();
+            rep.IsReputationCheckingRequired(&mut required)?;
+            if !required.as_bool() {
+                return Err(Error::new(
+                    E_FAIL,
+                    "WebView2 reputation checking unavailable",
+                ));
+            }
+            // No injected scripts or user-agent overrides. No native protocol launches.
+            let mut token = 0;
+            web.cast::<ICoreWebView2_18>()?
+                .add_LaunchingExternalUriScheme(
+                    &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, a| {
+                        if let Some(a) = a {
+                            a.SetCancel(true)?;
+                        }
+                        Ok(())
+                    })),
+                    &mut token,
+                )?;
+            web.add_PermissionRequested(
+                &PermissionRequestedEventHandler::create(Box::new(|_, a| {
+                    if let Some(a) = a {
+                        a.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?
+                            .SetSavesInProfile(false)?;
+                        a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_NavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(move |_, a| {
+                    if let Some(a) = a {
+                        let mut p = PWSTR::null();
+                        a.Uri(&mut p)?;
+                        let uri = take_pwstr(p);
+                        if !navigation::allowed(&uri) && uri != "about:blank" {
+                            a.SetCancel(true)?;
+                        } else {
+                            let mut nav = 0;
+                            a.NavigationId(&mut nav)?;
+                            enqueue(hwnd, Event::Loading(id, nav, true));
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_NavigationCompleted(
+                &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(a) = args {
+                        let mut nav = 0;
+                        a.NavigationId(&mut nav)?;
+                        enqueue(hwnd, Event::Loading(id, nav, false));
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_DocumentTitleChanged(
+                &DocumentTitleChangedEventHandler::create(Box::new(move |_, _| {
+                    enqueue(hwnd, Event::Refresh(id));
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_SourceChanged(
+                &SourceChangedEventHandler::create(Box::new(move |_, _| {
+                    enqueue(hwnd, Event::Refresh(id));
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_HistoryChanged(
+                &HistoryChangedEventHandler::create(Box::new(move |_, _| {
+                    enqueue(hwnd, Event::Refresh(id));
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_NewWindowRequested(
+                &NewWindowRequestedEventHandler::create(Box::new(move |_, a| {
+                    if let Some(a) = a {
+                        a.SetHandled(true)?;
+                        let mut user = BOOL::default();
+                        a.IsUserInitiated(&mut user)?;
+                        if user.as_bool() {
+                            let mut p = PWSTR::null();
+                            a.Uri(&mut p)?;
+                            let uri = take_pwstr(p);
+                            if navigation::allowed(&uri) {
+                                enqueue(hwnd, Event::Open(uri));
+                            }
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            page.controller.add_AcceleratorKeyPressed(
+                &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, a| {
+                    if let Some(a) = a {
+                        let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+                        let mut vk = 0;
+                        a.KeyEventKind(&mut kind)?;
+                        a.VirtualKey(&mut vk)?;
+                        if matches!(
+                            kind,
+                            COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                                | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+                        ) && let Some(cmd) = shortcut(vk)
+                        {
+                            a.SetHandled(true)?;
+                            enqueue(hwnd, Event::Action(cmd));
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            Ok(page)
+        }
+    }
+
+    pub fn show(&self, rect: RECT, visible: bool) -> Result<()> {
+        unsafe {
+            if visible {
+                self.controller.SetBounds(rect)?;
+            }
+            self.controller.SetIsVisible(visible)
+        }
+    }
+
+    pub fn focus(&self) {
+        unsafe {
+            let _ = self
+                .controller
+                .MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
+    }
+
+    pub fn navigate(&self, url: &str) -> Result<()> {
+        unsafe { self.web.Navigate(&HSTRING::from(url)) }
+    }
+
+    pub fn metadata(&self) -> Result<(String, String, bool, bool)> {
+        unsafe {
+            let mut p = PWSTR::null();
+            self.web.Source(&mut p)?;
+            let url = take_pwstr(p);
+            let mut p = PWSTR::null();
+            self.web.DocumentTitle(&mut p)?;
+            let title = take_pwstr(p)
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(200)
+                .collect();
+            let (mut back, mut forward) = (BOOL::default(), BOOL::default());
+            self.web.CanGoBack(&mut back)?;
+            self.web.CanGoForward(&mut forward)?;
+            Ok((url, title, back.as_bool(), forward.as_bool()))
+        }
+    }
+}

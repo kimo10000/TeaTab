@@ -1,0 +1,863 @@
+use crate::{
+    chrome::{Canvas, Layout},
+    engine::{self, Controller, Environment, Page},
+    memory, navigation,
+};
+use std::{cell::RefCell, collections::VecDeque};
+use windows::{
+    Win32::{
+        Foundation::*,
+        Graphics::Gdi::*,
+        System::{Com::*, LibraryLoader::GetModuleHandleW},
+        UI::{
+            Controls::{EM_SETCUEBANNER, EM_SETLIMITTEXT, EM_SETSEL},
+            HiDpi::*,
+            Input::KeyboardAndMouse::*,
+            WindowsAndMessaging::*,
+        },
+    },
+    core::{Error, HSTRING, PCWSTR, Result, w},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    New,
+    Close(usize),
+    CloseActive,
+    Select(usize),
+    Next,
+    Prev,
+    Back,
+    Forward,
+    Reload,
+    Stop,
+    Address,
+    Submit,
+    Escape,
+    SelectAll,
+}
+
+pub enum Event {
+    Environment(Result<Environment>),
+    Created(u64, Result<Controller>),
+    Loading(u64, u64, bool),
+    Refresh(u64),
+    Open(String),
+    Action(Action),
+    Click(i32, i32, bool),
+    Hover(i32, i32),
+    Resize,
+    Move,
+    Paint,
+    Memory,
+    Quit,
+    Blur,
+}
+
+// The message loop is the sole owner of the app. HWND callbacks can be
+// re-entrant, so they only enqueue work, never borrow the app or synchronously
+// close WebViews. Posted messages carry no pointers or commands.
+thread_local! {
+    static EVENTS: RefCell<VecDeque<Event>> = const { RefCell::new(VecDeque::new()) };
+}
+
+pub fn enqueue(hwnd: HWND, event: Event) {
+    EVENTS.with_borrow_mut(|q| q.push_back(event));
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_APP, WPARAM(0), LPARAM(0));
+    }
+}
+
+pub fn shortcut(key: u32) -> Option<Action> {
+    let down = |v: VIRTUAL_KEY| unsafe { GetKeyState(v.0 as i32) < 0 };
+    let ctrl = down(VK_CONTROL);
+    let alt = down(VK_MENU);
+    let shift = down(VK_SHIFT);
+    use Action::*;
+    match (ctrl, alt, key) {
+        (true, false, 0x54) if !shift => Some(New),
+        (true, false, 0x57) => Some(CloseActive),
+        (true, false, 0x4c) | (false, true, 0x44) | (false, false, 0x75) => Some(Address),
+        (true, false, 0x09) => Some(if shift { Prev } else { Next }),
+        (true, false, 0x31..=0x38) => Some(Select((key - 0x31) as usize)),
+        (true, false, 0x39) => Some(Select(usize::MAX)),
+        (false, true, 0x25) => Some(Back),
+        (false, true, 0x27) => Some(Forward),
+        (false, false, 0x74) | (true, false, 0x52) => Some(Reload),
+        _ => None,
+    }
+}
+
+unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let (x, y) = (lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32);
+    unsafe {
+        match msg {
+            WM_DESTROY | WM_CLOSE => enqueue(hwnd, Event::Quit),
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let _ = BeginPaint(hwnd, &mut ps);
+                let _ = EndPaint(hwnd, &ps);
+                enqueue(hwnd, Event::Paint);
+            }
+            WM_GETMINMAXINFO => {
+                let m = &mut *(lp.0 as *mut MINMAXINFO);
+                let dpi = GetDpiForWindow(hwnd) as i32;
+                m.ptMinTrackSize = POINT {
+                    x: 560 * dpi / 96,
+                    y: 360 * dpi / 96,
+                };
+            }
+            WM_DPICHANGED => {
+                let r = *(lp.0 as *const RECT);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                );
+                enqueue(hwnd, Event::Resize);
+            }
+            WM_SIZE => enqueue(hwnd, Event::Resize),
+            WM_MOVE => enqueue(hwnd, Event::Move),
+            WM_TIMER => enqueue(hwnd, Event::Memory),
+            WM_COMMAND if (wp.0 >> 16) as u32 == EN_KILLFOCUS => enqueue(hwnd, Event::Blur),
+            WM_LBUTTONUP | WM_MBUTTONUP => enqueue(hwnd, Event::Click(x, y, msg == WM_MBUTTONUP)),
+            WM_MOUSEWHEEL => {
+                let mut cursor = POINT { x, y };
+                if !ScreenToClient(hwnd, &mut cursor).as_bool()
+                    || cursor.y < 0
+                    || cursor.y >= 45 * GetDpiForWindow(hwnd) as i32 / 96
+                {
+                    return DefWindowProcW(hwnd, msg, wp, lp);
+                }
+                if (wp.0 >> 16) as i16 > 0 {
+                    enqueue(hwnd, Event::Action(Action::Prev));
+                } else {
+                    enqueue(hwnd, Event::Action(Action::Next));
+                }
+            }
+            WM_MOUSEMOVE => {
+                let mut event = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    ..Default::default()
+                };
+                let _ = TrackMouseEvent(&mut event);
+                enqueue(hwnd, Event::Hover(x, y));
+            }
+            0x02a3 => enqueue(hwnd, Event::Hover(-1, -1)), // WM_MOUSELEAVE
+            WM_APP => {}
+            _ => return DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+    LRESULT(0)
+}
+
+pub fn icon(px: i32) -> Result<HICON> {
+    unsafe {
+        let instance = GetModuleHandleW(None)?;
+        let raw = LoadImageW(
+            Some(instance.into()),
+            PCWSTR(std::ptr::without_provenance(1)),
+            IMAGE_ICON,
+            px,
+            px,
+            LR_SHARED,
+        )?;
+        Ok(HICON(raw.0))
+    }
+}
+
+#[derive(Default)]
+pub struct Tab {
+    id: u64,
+    pub title: String,
+    pub url: String,
+    pub page: Option<Page>,
+    opening: bool,
+    pub loading: bool,
+    navigation_id: Option<u64>,
+    pub back: bool,
+    pub forward: bool,
+    pub error: Option<String>,
+}
+
+impl Tab {
+    fn progress(&mut self, id: u64, start: bool) {
+        if start {
+            self.navigation_id = Some(id);
+            self.loading = true;
+        } else if self.navigation_id == Some(id) {
+            self.navigation_id = None;
+            self.loading = false;
+        }
+    }
+
+    fn begin(&mut self, target: String, submitted: Result<()>) -> Result<()> {
+        submitted?;
+        // Live pages take their address and loading state from WebView2.
+        // Fragment changes can update the source without a loading event.
+        if self.page.is_none() {
+            self.error = None;
+            self.loading = true;
+            self.url = target;
+        }
+        Ok(())
+    }
+
+    fn source(&mut self, url: String) {
+        if !url.is_empty() {
+            self.url = url;
+        }
+    }
+
+    fn attach(&mut self, result: Result<Page>) {
+        self.opening = false;
+        match result {
+            Ok(page) => self.page = Some(page),
+            Err(e) => self.failed(e),
+        }
+    }
+
+    fn failed(&mut self, e: Error) {
+        if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+            eprintln!("Page operation failed: {e:?}");
+        }
+        self.opening = false;
+        self.loading = false;
+        self.navigation_id = None;
+        self.back = false;
+        self.forward = false;
+        self.page = None;
+        self.error = Some(format!(
+            "WebView2 error ({:#010x}). Reload to retry.",
+            e.code().0
+        ));
+    }
+
+    fn display(&mut self, area: RECT, visible: bool) {
+        if let Some(page) = &self.page
+            && let Err(error) = page.show(area, visible)
+        {
+            self.failed(error);
+        }
+    }
+
+    pub fn caption(&self) -> &str {
+        if self.error.is_some() {
+            "Page unavailable"
+        } else if !self.title.is_empty() {
+            &self.title
+        } else if self.loading {
+            "Loading…"
+        } else if !self.url.is_empty() {
+            &self.url
+        } else {
+            "New tab"
+        }
+    }
+}
+
+pub struct App {
+    pub hwnd: HWND,
+    edit: HWND,
+    font: HFONT,
+    pub layout: Layout,
+    canvas: Option<Canvas>,
+    pub tabs: Vec<Tab>,
+    pub active: usize,
+    next_id: u64,
+    environment: Option<Environment>,
+    starting: bool,
+    pub hover: Option<Action>,
+    pub reading: String,
+    running: bool,
+    dirty: bool,
+}
+
+pub fn run() -> Result<()> {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let result = run_window();
+        EVENTS.with_borrow_mut(|q| q.clear());
+        CoUninitialize();
+        result
+    }
+}
+
+fn run_window() -> Result<()> {
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(window_proc),
+            hInstance: instance,
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            hIcon: icon(32)?,
+            hIconSm: icon(16)?,
+            lpszClassName: w!("TeaTab.Main"),
+            ..Default::default()
+        };
+        if RegisterClassExW(&class) == 0 {
+            return Err(Error::from_thread());
+        }
+        let dpi = GetDpiForSystem() as i32;
+        let mut work = RECT::default();
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(std::ptr::from_mut(&mut work).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )?;
+        let width = (1200 * dpi / 96).min(work.right - work.left - 24);
+        let height = (800 * dpi / 96).min(work.bottom - work.top - 24);
+        let hwnd = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            class.lpszClassName,
+            w!("TeaTab"),
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            work.left + (work.right - work.left - width) / 2,
+            work.top + (work.bottom - work.top - height) / 2,
+            width,
+            height,
+            None,
+            None,
+            Some(instance),
+            None,
+        )?;
+        let edit = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("EDIT"),
+            w!(""),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            0,
+            0,
+            1,
+            1,
+            Some(hwnd),
+            None,
+            Some(instance),
+            None,
+        )?;
+        SendMessageW(edit, EM_SETLIMITTEXT, Some(WPARAM(32768)), None);
+        SendMessageW(
+            edit,
+            EM_SETCUEBANNER,
+            Some(WPARAM(1)),
+            Some(LPARAM(
+                w!("Search Google or type an address").as_ptr() as isize
+            )),
+        );
+        let mut app = App {
+            hwnd,
+            edit,
+            font: HFONT::default(),
+            layout: Layout::new(hwnd)?,
+            canvas: None,
+            tabs: Vec::new(),
+            active: 0,
+            next_id: 1,
+            environment: None,
+            starting: false,
+            reading: memory::label(),
+            hover: None,
+            running: true,
+            dirty: true,
+        };
+        app.resize()?;
+        for arg in std::env::args_os().skip(1) {
+            if let Some(url) = arg.to_str().filter(|s| navigation::allowed(s)) {
+                app.new_tab(Some(url.into()))?;
+            }
+        }
+        if app.tabs.is_empty() {
+            app.new_tab(None)?;
+        }
+        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+        if app.tabs[app.active].url.is_empty() {
+            app.address();
+        }
+        if SetTimer(Some(hwnd), 1, 2000, None) == 0 {
+            return Err(Error::from_thread());
+        }
+        let result = app.event_loop();
+        let _ = KillTimer(Some(hwnd), 1);
+        app.tabs.clear();
+        app.environment = None;
+        app.canvas = None;
+        let _ = DestroyWindow(hwnd);
+        let _ = DeleteObject(app.font.into());
+        result
+    }
+}
+
+impl App {
+    fn event_loop(&mut self) -> Result<()> {
+        let mut msg = MSG::default();
+        while self.running {
+            while let Some(e) = EVENTS.with_borrow_mut(|q| q.pop_front()) {
+                self.handle(e)?;
+                if !self.running {
+                    return Ok(());
+                }
+            }
+            if self.dirty && !unsafe { IsIconic(self.hwnd) }.as_bool() {
+                self.dirty = false;
+                if self.canvas.is_none() {
+                    self.canvas = Some(Canvas::new(self).map_err(|e| {
+                        Error::new(e.code(), format!("Creating Direct2D toolbar: {e}"))
+                    })?);
+                }
+                if let Some(canvas) = &self.canvas
+                    && let Err(e) = canvas.draw(self)
+                {
+                    if e.code() != D2DERR_RECREATE_TARGET {
+                        return Err(e);
+                    }
+                    self.canvas = None;
+                    enqueue(self.hwnd, Event::Paint);
+                }
+            }
+            unsafe {
+                match GetMessageW(&mut msg, None, 0, 0).0 {
+                    -1 => return Err(Error::from_thread()),
+                    0 => break,
+                    _ => {}
+                }
+                if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+                    let key = msg.wParam.0 as u32;
+                    let action = if msg.hwnd == self.edit {
+                        match key {
+                            13 => Some(Action::Submit),
+                            27 => Some(Action::Escape),
+                            65 if GetKeyState(VK_CONTROL.0 as i32) < 0 => Some(Action::SelectAll),
+                            _ => shortcut(key),
+                        }
+                    } else {
+                        shortcut(key)
+                    };
+                    if let Some(action) = action {
+                        self.action(action)?;
+                        continue;
+                    }
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        Ok(())
+    }
+
+    fn resize(&mut self) -> Result<()> {
+        if unsafe { IsIconic(self.hwnd) }.as_bool() {
+            return Ok(());
+        }
+        self.layout = Layout::new(self.hwnd)?;
+        self.canvas = None;
+        let l = &self.layout;
+        unsafe {
+            let font = CreateFontW(
+                -l.px(15.),
+                0,
+                0,
+                0,
+                400,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                0,
+                w!("Segoe UI"),
+            );
+            if !font.is_invalid() {
+                SendMessageW(
+                    self.edit,
+                    WM_SETFONT,
+                    Some(WPARAM(font.0 as usize)),
+                    Some(LPARAM(1)),
+                );
+                if !self.font.is_invalid() {
+                    let _ = DeleteObject(self.font.into());
+                }
+                self.font = font;
+            }
+            MoveWindow(
+                self.edit,
+                l.px(154.),
+                l.px(59.),
+                l.px(l.width - 316.),
+                l.px(22.),
+                true,
+            )?;
+        }
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.display(l.page(), true);
+        }
+        self.dirty = true;
+        Ok(())
+    }
+
+    fn address(&self) {
+        unsafe {
+            let _ = SetFocus(Some(self.edit));
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+        }
+    }
+
+    fn set_url(&self) -> Result<()> {
+        unsafe { SetWindowTextW(self.edit, &HSTRING::from(&self.tabs[self.active].url)) }
+    }
+
+    fn refresh(&mut self, force: bool) -> Result<()> {
+        self.dirty = true;
+        let tab = &self.tabs[self.active];
+        unsafe {
+            SetWindowTextW(
+                self.hwnd,
+                &HSTRING::from(format!("{} — TeaTab", tab.caption())),
+            )?;
+            if force || GetFocus() != self.edit {
+                self.set_url()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn select(&mut self, i: usize) -> Result<()> {
+        if i >= self.tabs.len() {
+            return Ok(());
+        }
+        if self.active != i
+            && let Some(t) = self.tabs.get_mut(self.active)
+        {
+            t.display(self.layout.page(), false);
+        }
+        self.active = i;
+        self.tabs[i].display(self.layout.page(), true);
+        self.refresh(true)?;
+        if let Some(p) = &self.tabs[i].page {
+            p.focus();
+        } else if self.tabs[i].url.is_empty() {
+            self.address();
+        } else {
+            unsafe {
+                let _ = SetFocus(Some(self.hwnd));
+            }
+        }
+        Ok(())
+    }
+
+    fn close(&mut self, i: usize) -> Result<()> {
+        if i >= self.tabs.len() {
+            return Ok(());
+        }
+        let active = self.active == i;
+        self.tabs.remove(i);
+        if self.tabs.is_empty() {
+            self.running = false;
+        } else if active {
+            self.select(i.min(self.tabs.len() - 1))?;
+        } else {
+            if self.active > i {
+                self.active -= 1;
+            }
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    fn new_tab(&mut self, url: Option<String>) -> Result<()> {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.tabs.push(Tab {
+            id,
+            ..Default::default()
+        });
+        self.select(self.tabs.len() - 1)?;
+        if let Some(url) = url {
+            self.go(url)?;
+        }
+        Ok(())
+    }
+
+    fn go(&mut self, url: String) -> Result<()> {
+        let tab = &mut self.tabs[self.active];
+        unsafe {
+            let _ = SetFocus(Some(self.hwnd));
+        }
+        let submission = tab.page.as_ref().map_or(Ok(()), |p| p.navigate(&url));
+        if let Err(e) = tab.begin(url, submission) {
+            Self::report(self.hwnd, e);
+        } else if let Some(p) = &tab.page {
+            p.focus();
+        } else if !tab.opening {
+            if let Some(env) = &self.environment {
+                match engine::open(env, self.hwnd, tab.id) {
+                    Ok(()) => tab.opening = true,
+                    Err(e) => tab.failed(e),
+                }
+            } else if !self.starting {
+                match engine::start(self.hwnd) {
+                    Ok(()) => self.starting = true,
+                    Err(e) => tab.failed(e),
+                }
+            }
+        }
+        self.refresh(true)
+    }
+
+    fn report(hwnd: HWND, e: Error) {
+        if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+            eprintln!("Navigation command failed: {e:?}");
+        } else {
+            unsafe {
+                MessageBoxW(
+                    Some(hwnd),
+                    &HSTRING::from(format!("Navigation failed. {e}")),
+                    w!("TeaTab"),
+                    MB_ICONWARNING,
+                );
+            }
+        }
+    }
+
+    fn action(&mut self, cmd: Action) -> Result<()> {
+        use Action::*;
+        let i = self.active;
+        let n = self.tabs.len();
+        let tab = &self.tabs[i];
+        match cmd {
+            New => self.new_tab(None)?,
+            Close(j) => self.close(j)?,
+            CloseActive => self.close(i)?,
+            Select(j) => self.select(if j == usize::MAX { n - 1 } else { j })?,
+            Next => self.select((i + 1) % n)?,
+            Prev => self.select((i + n - 1) % n)?,
+            Address | SelectAll => self.address(),
+            Escape => {
+                self.set_url()?;
+                if let Some(p) = &tab.page {
+                    p.focus();
+                }
+            }
+            Submit => {
+                let mut buf = vec![0u16; 32769];
+                let n = unsafe { GetWindowTextW(self.edit, &mut buf) } as usize;
+                if let Some(url) = navigation::resolve(&String::from_utf16_lossy(&buf[..n])) {
+                    self.go(url)?;
+                } else {
+                    self.address();
+                }
+            }
+            Back | Forward | Reload | Stop => {
+                if let Some(p) = &tab.page {
+                    let result = unsafe {
+                        match cmd {
+                            Back if tab.back => p.web.GoBack(),
+                            Forward if tab.forward => p.web.GoForward(),
+                            Reload => p.web.Reload(),
+                            Stop => p.web.Stop(),
+                            _ => return Ok(()),
+                        }
+                    };
+                    if let Err(error) = result {
+                        Self::report(self.hwnd, error);
+                    } else if unsafe { GetFocus() } == self.edit {
+                        // Only an accepted command ends the edit. Queued source
+                        // changes can then update the address after navigation.
+                        unsafe {
+                            let _ = SetFocus(Some(self.hwnd));
+                        }
+                        p.focus();
+                    }
+                } else if cmd == Reload && tab.error.is_some() {
+                    self.go(tab.url.clone())?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn handle(&mut self, evt: Event) -> Result<()> {
+        match evt {
+            Event::Environment(env) => {
+                self.starting = false;
+                for t in &mut self.tabs {
+                    if t.url.is_empty() || t.page.is_some() || t.opening {
+                        continue;
+                    }
+                    match &env {
+                        Ok(env) => match engine::open(env, self.hwnd, t.id) {
+                            Ok(()) => t.opening = true,
+                            Err(e) => t.failed(e),
+                        },
+                        Err(e) => t.failed(e.clone()),
+                    }
+                }
+                self.environment = env.ok();
+                self.refresh(false)?;
+            }
+            Event::Created(id, result) => {
+                let Some(index) = self.tabs.iter().position(|t| t.id == id) else {
+                    if let Ok(controller) = result {
+                        unsafe {
+                            let _ = controller.Close();
+                        }
+                    }
+                    return Ok(());
+                };
+                let t = &mut self.tabs[index];
+                let configured = result.and_then(|controller| {
+                    let page = Page::new(controller, self.hwnd, id)?;
+                    page.show(self.layout.page(), index == self.active)?;
+                    page.navigate(&t.url)?;
+                    if index == self.active && unsafe { GetFocus() } != self.edit {
+                        page.focus();
+                    }
+                    Ok(page)
+                });
+                t.attach(configured);
+                self.refresh(false)?;
+            }
+            Event::Loading(id, _, _) | Event::Refresh(id) => {
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    if let Event::Loading(_, nav, loading) = evt {
+                        t.progress(nav, loading);
+                    }
+                    if let Some(p) = &t.page
+                        && let Ok((url, title, back, forward)) = p.metadata()
+                    {
+                        t.source(url);
+                        t.title = title;
+                        t.back = back;
+                        t.forward = forward;
+                    }
+                    self.refresh(false)?;
+                }
+            }
+            Event::Open(url) => self.new_tab(Some(url))?,
+            Event::Action(cmd) => self.action(cmd)?,
+            Event::Click(x, y, middle) => {
+                if let Some(cmd) = self.layout.hit(self, x, y) {
+                    match (middle, cmd) {
+                        (true, Action::Select(i) | Action::Close(i)) => self.close(i)?,
+                        (false, cmd) => self.action(cmd)?,
+                        _ => {}
+                    }
+                }
+            }
+            Event::Hover(x, y) => {
+                let over = self.layout.hit(self, x, y);
+                if self.hover != over {
+                    self.hover = over;
+                    self.dirty = true;
+                }
+            }
+            Event::Paint => self.dirty = true,
+            Event::Resize => self.resize()?,
+            Event::Move => {
+                if let Some(p) = &self.tabs[self.active].page {
+                    unsafe {
+                        let _ = p.controller.NotifyParentWindowPositionChanged();
+                    }
+                }
+            }
+            Event::Memory => {
+                let reading = memory::label();
+                if self.reading != reading {
+                    self.reading = reading;
+                    self.dirty = true;
+                }
+            }
+            Event::Blur => {
+                if unsafe { GetFocus() } != self.edit {
+                    self.set_url()?;
+                }
+            }
+            Event::Quit => self.running = false,
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_completions_do_not_hide_stop() {
+        let mut t = Tab::default();
+        t.progress(41, true);
+        t.progress(42, true);
+        t.progress(41, false);
+        assert!(t.loading);
+        t.progress(42, false);
+        assert!(!t.loading);
+    }
+
+    #[test]
+    fn blank_source_replaces_the_previous_origin() {
+        let mut t = Tab {
+            url: "https://example.org/".into(),
+            ..Default::default()
+        };
+        t.source("about:blank".into());
+        assert_eq!(t.url, "about:blank");
+    }
+
+    #[test]
+    fn navigation_while_awaiting_a_controller_keeps_the_latest_target() {
+        let mut tab = Tab::default();
+        tab.begin("https://example.org/".into(), Ok(())).unwrap();
+        tab.begin("https://example.net/".into(), Ok(())).unwrap();
+        assert_eq!(tab.url, "https://example.net/");
+        assert!(tab.loading);
+        assert_eq!(tab.navigation_id, None);
+    }
+
+    #[test]
+    fn rejected_navigation_preserves_address_without_querying_the_failed_controller() {
+        let mut tab = Tab {
+            url: "https://example.org/".into(),
+            ..Default::default()
+        };
+        tab.progress(7, true);
+        assert!(
+            tab.begin("https://other.example/".into(), Err(Error::from(E_FAIL)))
+                .is_err()
+        );
+        assert_eq!(tab.url, "https://example.org/");
+        assert!(tab.loading);
+        assert_eq!(tab.navigation_id, Some(7));
+    }
+
+    #[test]
+    fn failed_controller_does_not_close_its_neighbor() {
+        let mut tabs = [
+            Tab {
+                url: "https://example.org/".into(),
+                ..Default::default()
+            },
+            Tab {
+                url: "https://example.net/".into(),
+                loading: true,
+                ..Default::default()
+            },
+        ];
+        tabs[1].attach(Err(Error::from(E_FAIL)));
+        assert!(tabs[1].error.is_some());
+        assert_eq!(tabs[1].url, "https://example.net/");
+        assert!(!tabs[1].loading);
+        assert!(tabs[0].error.is_none());
+        assert_eq!(tabs[0].url, "https://example.org/");
+    }
+}

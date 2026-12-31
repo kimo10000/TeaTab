@@ -1,0 +1,13 @@
+# TeaTab engineering lessons
+
+## 2026-12-31 · [[research|Milestone 1]]
+
+- A Windows build passed all six unit tests and exited before showing its first tab. Retain a native launch test and capture startup errors in CI.
+- A small display hid the bottom of the window and clipped the tenth title. Use the work area, check compact layouts and inspect actual captured windows.
+- Removing the username check originally left the credential test green because the password also caused rejection. Keep separate username-only and password cases.
+- Exited processes cannot provide a final CPU sample. Compare PID and process-start identities at both ends of the interval before averaging.
+- Avoid per-tab memory claims. A small host does not account for the rendering processes. Keep the host, WebView2 and whole tree visible in reports.
+- Reusing Cargo's target directory for a mutated crate allowed the last mutant test binary to run in a clean checkout. Keep both the source and the target directory inside the temporary mutation workspace. Rerun the ordinary tests afterwards.
+- A correct window title hid a stale address after Back. Exercise history with the edit control focused and check both fields. Transfer focus only after an accepted command so an unavailable shortcut preserves the draft.
+- Hidden documents reported dimensions larger than the actual client area. Capture size on activation as well as load and resize, then check it against the window.
+- In [PR run 52974702836](https://github.com/kimo10000/TeaTab/actions/runs/52974702836), a build tool predated its apparent Edge parent by 234 seconds. Check creation order on every parent link before including a process in memory or exit checks. Replaying all six captured samples isolated the unrelated process.

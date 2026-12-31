@@ -1,0 +1,158 @@
+// Loopback-only, ephemeral port. Each response has a distinct title and each
+// completed load signals the server with a page-specific beacon.
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+
+public sealed class TeaFixture : IDisposable
+{
+    private readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+    private readonly ConcurrentDictionary<string, int> seen = new ConcurrentDictionary<string, int>();
+    private volatile string viewport = "";
+    public string Viewport => viewport;
+    public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
+    public int Visits(string path) => seen.TryGetValue(path, out var n) ? n : 0;
+
+    public TeaFixture() {
+        listener.Start();
+        _ = Accept();
+    }
+
+    private async Task Accept() {
+        try {
+            while (true) {
+                var client = await listener.AcceptTcpClientAsync();
+                _ = Task.Run(() => Serve(client));
+            }
+        } catch (ObjectDisposedException) { } catch (SocketException) when (!listener.Server.IsBound) { }
+    }
+
+    private void Serve(TcpClient client) {
+        using (client) {
+            client.ReceiveTimeout = 8000;
+            client.SendTimeout = 8000;
+            try {
+                using var stream = client.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII);
+                string line = reader.ReadLine();
+                if (line == null) return;
+                string[] parts = line.Split(' ');
+                if (parts.Length < 2) return;
+                string path = parts[1];
+                while (!string.IsNullOrEmpty(reader.ReadLine())) { }
+                string html = "";
+                if (path == "/drop") {
+                    seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                    return; // close the socket without returning an HTTP response
+                } else if (path == "/blank") {
+                    html = "<!doctype html><script>location.replace('about:blank')</script>";
+                } else if (path.StartsWith("/size/")) {
+                    viewport = path.Substring(6);
+                } else if (path.StartsWith("/done/") || path.StartsWith("/visible/")) {
+                    seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                } else if (path.StartsWith("/page/") && int.TryParse(path.Substring(6), out int id)) {
+                    html = "<!doctype html><meta charset=utf-8><title>Fixture " + id +
+                        "</title><style>body{font:16px Segoe UI;margin:8% auto;max-width:42em;color:#402117}" +
+                        "a{color:#9d3512}</style><h1>Page " + id +
+                        "</h1><p>TeaTab local navigation test</p><a href=/page/11>Continue</a>" +
+                        "<script>const size=()=>{if(!document.hidden)fetch('/size/'+innerWidth+'x'+innerHeight)};" +
+                        "const visible=()=>{if(!document.hidden){size();fetch('/visible/" + id + "')}};" +
+                        "document.addEventListener('visibilitychange',visible);window.onresize=size;" +
+                        "window.onload=()=>{visible();fetch('/done/" + id + "')}</script>";
+                }
+                var bytes = Encoding.UTF8.GetBytes(html);
+                var headers = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + bytes.Length + "\r\n\r\n");
+                stream.Write(headers, 0, headers.Length);
+                stream.Write(bytes, 0, bytes.Length);
+            } catch (IOException) { /* Chromium can drop speculative sockets. */ }
+        }
+    }
+
+    public void Dispose() => listener.Stop();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int x, y, right, bottom; }
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Rect rect);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpi);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint msg, int w, int l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr h, uint msg, int w, string text);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr h, IntPtr after, string name, string text);
+
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint action, uint param, out Rect r, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW", ExactSpelling = true)]
+    static extern IntPtr ReadEdit(IntPtr h, uint msg, int w, StringBuilder value);
+
+    public static string Address(IntPtr h) {
+        var edit = FindWindowExW(h, IntPtr.Zero, "Edit", null);
+        var buffer = new StringBuilder(4096);
+        ReadEdit(edit, 0x000d, buffer.Capacity, buffer);
+        return buffer.ToString();
+    }
+
+    public static void Place(IntPtr h) {
+        var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            if (!SystemParametersInfoW(48, 0, out Rect work, 0)) throw new Exception("No desktop work area");
+            double scale = GetDpiForWindow(h) / 96.0;
+            int w = Math.Min((int)(1200 * scale), work.right - work.x - 24);
+            int height = Math.Min((int)(800 * scale), work.bottom - work.y - 24);
+            if (!SetWindowPos(h, IntPtr.Zero, work.x + (work.right-work.x-w)/2,
+                work.y + (work.bottom-work.y-height)/2, w, height, 0))
+                throw new Exception("Could not set benchmark window size");
+        } finally { SetThreadDpiAwarenessContext(old); }
+    }
+
+    public static void CheckPageBounds(IntPtr h, string measured) {
+        var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            if (!GetClientRect(h, out Rect r)) throw new Exception("No client area");
+            double scale = GetDpiForWindow(h) / 96.0;
+            string[] size = measured.Split('x');
+            // The toolbar is 96 DIPs high. Allow for independent CSS and window rounding.
+            if (Math.Abs(int.Parse(size[0]) - r.right / scale) > 2 ||
+                Math.Abs(int.Parse(size[1]) - (r.bottom / scale - 96)) > 2)
+                throw new Exception("Reported viewport differs from the visible TeaTab page: " + measured);
+        } finally { SetThreadDpiAwarenessContext(old); }
+    }
+
+    public static int[] Bounds(IntPtr h) {
+        GetClientRect(h, out Rect r);
+        ClientToScreen(h, ref r);
+        return new[] { r.x, r.y, r.right, r.bottom };
+    }
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Rect r);
+
+    public static void Navigate(IntPtr h, string address) {
+        var edit = FindWindowExW(h, IntPtr.Zero, "Edit", null);
+        if (edit == IntPtr.Zero || SendMessageW(edit, 0x000c, 0, address) == IntPtr.Zero ||
+            !PostMessageW(edit, 0x0100, 13, 0)) throw new Exception("Native address field failed");
+    }
+
+    public static void Click(IntPtr h, double x, double y) {
+        double scale = GetDpiForWindow(h) / 96.0;
+        int pos = (int)Math.Round(x * scale) | ((int)Math.Round(y * scale)) << 16;
+        if (!PostMessageW(h, 0x201, 1, pos) || !PostMessageW(h, 0x202, 0, pos))
+            throw new Exception("Could not send native mouse events");
+    }
+
+    public static void Tab(IntPtr h, int index, int count, bool close, int active) {
+        var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            if (!GetClientRect(h, out Rect r)) throw new Exception("No client area");
+            double avail = r.right * 96.0 / GetDpiForWindow(h) - 64;
+            int visible = Math.Min(count, Math.Max(1, (int)(avail / 80)));
+            int first = Math.Min(Math.Max(0, active - visible/2), count - visible);
+            int slot = index - first;
+            if (slot < 0 || slot >= visible) throw new Exception("Requested tab is off screen");
+            double step = Math.Min(220,avail / visible);
+            Click(h,10 + step * slot + (close ? step - 19.5 : 20), 22);
+        } finally { SetThreadDpiAwarenessContext(old); }
+    }
+}
