@@ -2,6 +2,7 @@
 (() => {
     if (document.readyState !== "complete" || !document.hidden ||
         document.contentType !== "text/html" || document.designMode !== "off" || history.state !== null ||
+        sessionStorage.length !== 0 || window.name !== "" ||
         navigator.userActivation?.hasBeenActive !== false || navigator.serviceWorker?.controller ||
         document.pictureInPictureElement || document.fullscreenElement ||
         document.querySelector("form,input,textarea,select,[contenteditable],[role=textbox],audio,video,canvas,iframe,frame,object,embed,[download],dialog[open]")) {

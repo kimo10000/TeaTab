@@ -42,7 +42,10 @@ impl Activity {
         } else if !matches!(method, "GET" | "HEAD")
             || matches!(
                 context,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA
+                // Response headers cannot prove that a streaming body ended.
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST
+                    | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH
+                    | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA
                     | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE
                     | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET
             )
@@ -170,6 +173,9 @@ mod tests {
     #[test]
     fn transfers_and_activity_block_eviction_for_this_view() {
         for (kind, method) in [
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, "POST"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, "GET"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, "HEAD"),
             (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, "POST"),
             (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, "PUT"),
             (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE, "GET"),
@@ -179,7 +185,8 @@ mod tests {
         ] {
             let guard = document("GET");
             guard.observe(kind, method);
-            guard.observe(COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, "GET");
+            assert!(!guard.eligible());
+            guard.observe(COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER, "GET");
             assert!(!guard.eligible());
         }
     }

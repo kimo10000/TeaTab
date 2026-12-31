@@ -216,12 +216,20 @@ pub struct Tab {
 }
 
 impl Tab {
+    fn cancel_probe(&mut self) {
+        if self.probe.take().is_some_and(|p| p.task == Task::Inspect)
+            && let Some(page) = &self.page
+        {
+            Probe::stop_search(&page.web);
+        }
+    }
+
     fn progress(&mut self, id: u64, start: bool) {
         if start {
             if self.navigation_id.is_some_and(|previous| previous != id) {
                 self.restore = None;
             }
-            self.probe = None;
+            self.cancel_probe();
             self.unload_due = None;
             if matches!(self.state, State::Suspended | State::Suspending(_)) {
                 self.state = State::Warm(Instant::now());
@@ -236,7 +244,7 @@ impl Tab {
 
     fn begin(&mut self, target: String, submitted: Result<()>) -> Result<()> {
         submitted?;
-        self.probe = None;
+        self.cancel_probe();
         if self
             .restore
             .as_ref()
@@ -257,7 +265,7 @@ impl Tab {
     fn source(&mut self, url: String) {
         if !url.is_empty() {
             if url != self.url {
-                self.probe = None;
+                self.cancel_probe();
             }
             self.url = url;
         }
@@ -349,7 +357,7 @@ impl Tab {
                 ..
             })
         ) {
-            self.probe = None;
+            self.cancel_probe();
         }
         let previous = std::mem::take(&mut self.state);
         if let State::Unloaded(position) = previous {
@@ -976,7 +984,7 @@ impl App {
         let now = Instant::now();
         for tab in &mut self.tabs {
             if tab.probe.is_some_and(|probe| probe.expired(now)) {
-                tab.probe = None;
+                tab.cancel_probe();
                 trace_state(tab.id, "layout timeout");
             }
         }
@@ -1019,10 +1027,11 @@ impl App {
             }
             return;
         };
-        tab.probe = None;
         if probe.task == Task::Inspect && (index == self.active || !tab.discardable(now)) {
+            tab.cancel_probe();
             return;
         }
+        tab.probe = None;
         let Some(page) = &mut tab.page else {
             return;
         };
@@ -1120,6 +1129,9 @@ impl App {
                                 } else {
                                     trace_state(t.id, "restore failed");
                                     t.failed(Error::from(E_FAIL));
+                                    t.error = Some(
+                                        "Could not restore this page. Reload to try again.".into(),
+                                    );
                                 }
                             }
                         }
@@ -1233,6 +1245,15 @@ mod tests {
         let mut tab = idle_tab(now);
         tab.progress(1, true);
         assert!(!tab.discardable(now));
+        assert!(tab.current_probe(12, 18, now).is_none());
+    }
+
+    #[test]
+    fn same_document_navigation_cancels_pending_scroll() {
+        let now = Instant::now();
+        let mut tab = idle_tab(now);
+        tab.probe.as_mut().unwrap().task = Task::Scroll(Position { x: 0, y: 735 });
+        tab.source("https://example.org/other".into());
         assert!(tab.current_probe(12, 18, now).is_none());
     }
 

@@ -55,19 +55,21 @@ public sealed class TeaFixture : IDisposable
                         return;
                     }
                     string extra = "";
-                    if (test == 2) extra = "<textarea></textarea><script>document.querySelector('textarea').value='draft';document.addEventListener('visibilitychange',()=>{if(!document.hidden && document.querySelector('textarea').value==='draft')fetch('/check/draft')})</script>";
+                    if (test == 2) extra = "<textarea></textarea><script>document.querySelector('textarea').value='draft';document.addEventListener('visibilitychange',()=>{if(!document.hidden && document.querySelector('textarea').value==='draft')new Image().src='/check/draft'})</script>";
                     if (test == 3) extra = "<video muted></video>";
                     if (test == 4) extra = "<script>fetch('/check/upload',{method:'POST',body:'test'})</script>";
                     if (test == 6) extra = "<script>history.replaceState(null,'','/other-route')</script>";
                     if (test == 7) extra = "<div id=host></div><script>const field=document.createElement('input'); field.value='private';document.getElementById('host').attachShadow({mode:'closed'}).append(field)</script>";
+                    if (test == 10) extra = "<script>fetch('/check/read')</script>";
+                    if (test == 11) extra = "<script>sessionStorage.setItem('marker','kept');document.addEventListener('visibilitychange',()=>{if(!document.hidden && sessionStorage.getItem('marker')==='kept')new Image().src='/check/kept'})</script>";
                     if (test == 9) {
-                        extra = "<script>const report=()=>{if(scrollY===735)fetch('/check/scroll-" + visit + "')};addEventListener('scroll',report);" +
+                        extra = "<script>const report=()=>{if(scrollY===735)new Image().src='/check/scroll-" + visit + "'};addEventListener('scroll',report);" +
                             (visit == 1 ? "addEventListener('load',()=>scrollTo(0,735));" : "") + "</script>";
                     }
                     html = "<!doctype html><meta charset=utf-8><title>Fixture " + test +
                         "</title><style>body{font:18px Segoe UI;margin:60px auto;max-width:34em;height:2800px;color:#402117}h1{color:#9d3512}</style>" +
                         "<h1>Page " + test + "</h1><p>TeaTab tab recovery test</p>" + extra +
-                        "<h2 style='margin-top:685px'>Reading position</h2><script>addEventListener('load',()=>fetch('/ready/" + test + "'))</script>";
+                        "<h2 style='margin-top:685px'>Reading position</h2><script>addEventListener('load',()=>{new Image().src='/ready/" + test + "'})</script>";
                 } else if (path.StartsWith("/ready/") || path.StartsWith("/check/")) {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
                 } else if (path == "/drop") {

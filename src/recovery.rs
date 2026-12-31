@@ -121,12 +121,18 @@ impl Probe {
 
     pub fn issue(self, web: &ICoreWebView2, hwnd: HWND, view: u64, step: Step) -> Result<()> {
         let (method, args) = match &step {
-            Step::Enable => ("DOM.enable","{}".to_owned()),
+            Step::Enable => ("DOM.enable", "{}".to_owned()),
             // Chromium also queries author shadow roots, including closed ones.
             // Only the count crosses the boundary. Never request matching nodes.
-            Step::Search=>("DOM.performSearch",
-                r#"{"query":"form,input,textarea,select,[contenteditable],[role=textbox],audio,video,canvas,iframe,frame,object,embed,[download],dialog[open]"}"#.to_owned()),
-            Step::Disable(_)=>("DOM.disable","{}".to_owned()),
+            Step::Search => (
+                "DOM.performSearch",
+                concat!(
+                    r#"{"query":"form,input,textarea,select,[contenteditable],[role=textbox],"#,
+                    r#"audio,video,canvas,iframe,frame,object,embed,[download],dialog[open]"}"#
+                )
+                .to_owned(),
+            ),
+            Step::Disable(_) => ("DOM.disable", "{}".to_owned()),
             Step::Root => ("Page.getFrameTree", "{}".to_owned()),
             Step::World(id) => (
                 "Page.createIsolatedWorld",

@@ -21,6 +21,8 @@ mod chrome;
 mod engine;
 #[cfg(windows)]
 mod memory;
+#[cfg(windows)]
+mod recovery;
 
 #[cfg(windows)]
 fn main() {
@@ -41,6 +43,3 @@ fn main() {
         std::process::exit(1);
     }
 }
-
-#[cfg(windows)]
-mod recovery;
