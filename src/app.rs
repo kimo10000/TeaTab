@@ -283,6 +283,18 @@ impl Tab {
         if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
             eprintln!("Page operation failed: {e:?}");
         }
+        self.unavailable(format!(
+            "WebView2 error ({:#010x}). Reload to retry.",
+            e.code().0
+        ));
+    }
+
+    fn restore_failed(&mut self) {
+        trace_state(self.id, "restore failed");
+        self.unavailable("Could not restore this page. Reload to try again.".into());
+    }
+
+    fn unavailable(&mut self, message: String) {
         self.opening = false;
         self.loading = false;
         self.navigation_id = None;
@@ -295,10 +307,7 @@ impl Tab {
         if let Some((saved, _)) = &self.restore {
             self.url.clone_from(saved);
         }
-        self.error = Some(format!(
-            "WebView2 error ({:#010x}). Reload to retry.",
-            e.code().0
-        ));
+        self.error = Some(message);
     }
 
     fn display(&mut self, area: RECT, visible: bool) {
@@ -1127,11 +1136,7 @@ impl App {
                                 if ok {
                                     restoring = true;
                                 } else {
-                                    trace_state(t.id, "restore failed");
-                                    t.failed(Error::from(E_FAIL));
-                                    t.error = Some(
-                                        "Could not restore this page. Reload to try again.".into(),
-                                    );
+                                    t.restore_failed();
                                 }
                             }
                         }
@@ -1154,7 +1159,7 @@ impl App {
                             }
                         }
                     } else if restoring {
-                        t.failed(Error::from(E_FAIL));
+                        t.restore_failed();
                     }
                     self.refresh(false)?;
                 }
@@ -1288,8 +1293,12 @@ mod tests {
         assert_eq!(tab.activate(), State::Unloaded(position));
         assert_eq!(tab.restore, Some((saved.clone(), position)));
         tab.source("about:blank".to_owned());
-        tab.failed(Error::from(E_FAIL));
+        tab.restore_failed();
         assert_eq!(tab.url, saved);
+        assert_eq!(
+            tab.error.as_deref(),
+            Some("Could not restore this page. Reload to try again.")
+        );
         tab.begin(saved.clone(), Ok(())).unwrap();
         assert!(tab.restoring());
         tab.begin("https://example.net/".into(), Ok(())).unwrap();

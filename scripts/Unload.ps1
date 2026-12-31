@@ -123,6 +123,9 @@ function Invoke-UnloadCheck([bool]$Retain, [switch]$Retention) {
             if ($removed.Count) {throw 'Disabling unloading had no effect'}
         } else {
             if (($removed -join ',') -ne '1,5,9') {throw "Unexpected unloaded tabs $removed"}
+            if ($trace -match '(?s)Tab 5 restore failed.*Page operation failed:.*Tab 5 restored') {
+                throw 'HTTP 503 incorrectly reported as a controller failure'
+            }
             foreach ($event in '1 closed while unloaded','9 restored','9 scroll restored','5 restore failed','5 restored') {
                 if ($trace -notmatch "(?m)^Tab $event\s*$") {throw "Missing $event"}
             }
