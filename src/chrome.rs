@@ -338,7 +338,11 @@ impl Canvas {
                 }
             }
             if t.protected {
-                self.fill(rect(b.left + 10., 36., b.right - b.left - 20., 2.), 1., BRAND);
+                self.fill(
+                    rect(b.left + 10., 36., b.right - b.left - 20., 2.),
+                    1.,
+                    BRAND,
+                );
             }
             let color = if t.state == State::Lazy { FAINT } else { INK };
             self.text(t.caption(), caption, &self.label, color);
