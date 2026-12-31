@@ -1,0 +1,10 @@
+# TeaTab principles
+
+Decisions adopted 2026-12-31. Read this page with [goals](goals.md) and [research](research.md) before each change.
+
+1. Protect users and their data first. When goals compete, favor site compatibility, responsiveness, memory and features in that order. Do not evict a live page to satisfy a budget in this milestone.
+2. Keep the Win32 toolbar independent of page content. Use Direct2D, a native edit control and direct WebView2 bindings. Keep the browser sandbox, certificate checks, SmartScreen and runtime user agent intact. No webpage bridge, injected globals or manual default-handler changes.
+3. Keep each tab's identity independent of its index. Queue UI events on the owning COM apartment. Close late controllers for discarded IDs. This protects neighboring tabs during asynchronous startup.
+4. The first navigation starts WebView2. Reuse one environment per profile. Timed readings cover the whole process tree. Distinguish resident private pages from commit. Unavailable data must never look like a saving.
+5. Reproduce a bug before fixing it. Exercise ordinary and fault paths on Windows. Keep format, lint, unit, mutation and browser checks mandatory. Review the running UI and the measured cost of performance-sensitive changes.
+6. Work on branches. A single maintainer lands reviewed changes through the pull request after the checks pass. Preserve the Milestone 1 review stop. Do not push changes directly to main.

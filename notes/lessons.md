@@ -1,0 +1,9 @@
+# TeaTab engineering lessons
+
+## 2026-12-31 · [[research|Milestone 1]]
+
+- A Windows build passed all six unit tests and exited before showing its first tab. Retain a native launch test and capture startup errors in CI.
+- A small display hid the bottom of the window and clipped the tenth title. Use the work area, check compact layouts and inspect actual captured windows.
+- Removing the username check originally left the credential test green because the password also caused rejection. Keep separate username-only and password cases.
+- Exited processes cannot provide a final CPU sample. Compare PID and process-start identities at both ends of the interval before averaging.
+- Avoid per-tab memory claims. A small host does not account for the rendering processes. Keep the host, WebView2 and whole tree visible in reports.

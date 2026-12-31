@@ -1,0 +1,50 @@
+# Windows baseline
+
+Build TeaTab in release mode. On a Windows desktop with Edge, WebView2 Evergreen and PowerShell 7.2 or later, run the following from the project root.
+
+```powershell
+pwsh -File .\scripts\Measure.ps1
+```
+
+The script uses a new temporary profile per browser and case, never an existing Edge user profile. Leave the test browser in the foreground. It checks normal exit before deleting each test profile. The optional `-CaptureWindow` flag saves visible TeaTab client-area screenshots for visual review. Use that option on an unobstructed test desktop only.
+
+## Cases
+
+| Pages | TeaTab | Edge |
+|---|---|---|
+| 0 | A native empty tab, no WebView | One blank document at `about:blank` |
+| 1 | Local page 1 | Local page 1 |
+| 10 | Local pages 1–10 | Local pages 1–10 |
+
+Each case has its own loopback server on an ephemeral port. It supplies the same small HTML and CSS, with unique titles. Every document signals the server on load. The test waits for all expected signals. No browser switches disable SmartScreen, isolation, GPU support or sandboxing.
+
+The first round runs TeaTab then Edge. The second reverses the order. Each browser settles for ten seconds after loading. An opening sample establishes a CPU baseline. Five further observations are taken at least 1.1 seconds apart. Use `-Rounds`, `-Samples` and `-SettleSeconds` to extend the run.
+
+After measuring, the ten-page TeaTab case uses native tab controls, checks every window title, navigates through the address bar, tests Back, Forward and Reload, then closes each tab individually. A failure interrupts the run. Inspect the raw samples and logs from interrupted runs before drawing conclusions.
+
+## Measurements
+
+The script follows creating process IDs from the launched PID in Windows raw performance data. It records the executable, WebView2 descendants and other children separately. Edge's renderers appear under other children. The total already includes every group.
+
+- **Private working set** counts private pages resident in RAM at the sample time. It excludes shared pages. It differs from private committed memory and GPU memory.
+- **CPU** is the change in cumulative process CPU time divided by the elapsed counter time and the machine's logical processor count, expressed as a percentage. A new process needs two observations with the same PID and creation counter. The raw file leaves its first CPU value blank. Check the CPU interval count for process churn.
+- **Toolbar** uses the Windows process snapshot API and extended memory counters every two seconds. Systems without the newer private working set counter display private commit with a different label. An inaccessible process can temporarily make the reading unavailable.
+
+## Saved files
+
+Every run creates a timestamped subfolder of `measurements`. The Windows workflow saves this folder as the `TeaTab-measurements` artifact.
+
+| File | Contents |
+|---|---|
+| `environment.json` | OS, processor count, browser versions, settings and TeaTab executable hash |
+| `processes.csv` | PID-level counters, timestamps and interval CPU values |
+| `totals.csv` | Per-sample totals and process groups |
+| `means.csv` | Means across the measured samples and rounds |
+
+This workload measures a settled browser on small local documents. It cannot predict behavior on video, authenticated sites or heavy JavaScript applications. The zero-page baseline compares different startup designs. Runner load, GPU availability, browser builds and background services can all change results.
+
+## Interpreting CPU and viewport results
+
+After the first run, the measurement script began counting both process arrivals and departures. CPU totals are blank if the PID and creation-counter set changes between samples. CPU means cover stable intervals only. Each mean includes its coverage count. Short-lived processes between samples can still be missed, and stable intervals may favor quieter periods. Never infer a CPU ranking from these small runs.
+
+The script positions both outer windows in the same desktop work area and saves the last reported document dimensions in CSS pixels in `viewports.csv`. Native toolbars can take different amounts of space. Zero-content windows have no fixture viewport. Navigation and network fault checks run after measurement.
