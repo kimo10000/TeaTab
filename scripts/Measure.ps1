@@ -37,26 +37,66 @@ function Wait-Title($Process, [int]$Number) {
     } "tab $Number"
 }
 
+function Test-Recovery($Process, [string]$Origin, [TeaFixture]$Server) {
+    Wait-Title $Process 1
+    $window = $Process.MainWindowHandle
+    [TeaFixture]::Click($window, 246, 22)
+    Wait-Condition { $Process.Refresh(); $Process.MainWindowTitle -eq 'New tab — TeaTab' } 'plus button'
+    [TeaFixture]::Navigate($window, "$Origin/page/2")
+    Wait-Title $Process 2
+    [TeaFixture]::Navigate($window, "$Origin/blank")
+    Wait-Condition { [TeaFixture]::Address($window) -eq 'about:blank' } 'committed blank address'
+    [TeaFixture]::Navigate($window, "$Origin/drop")
+    Wait-Condition { $Server.Visits('/drop') -gt 0 } 'interrupted network request'
+    [TeaFixture]::Navigate($window, "$Origin/page/3")
+    Wait-Title $Process 3
+    [TeaFixture]::Tab($window, 1, 2, $true, 1)
+    Wait-Title $Process 1
+    Write-Host 'Plus button, blank address, dropped connection, recovery and neighboring tab passed'
+}
+
 function Test-Navigation($Process, [string]$Origin, [TeaFixture]$Server) {
     $window = $Process.MainWindowHandle
     Wait-Title $Process 10
+    $active = 9
     foreach ($index in 8..0) {
-        [TeaFixture]::Tab($window, $index, 10, $false)
+        $path = "/visible/$($index+1)"
+        $prior = $Server.Visits($path)
+        [TeaFixture]::Tab($window, $index, 10, $false, $active)
         Wait-Title $Process ($index+1)
+        Wait-Condition { $Server.Visits($path) -gt $prior } "document visibility for tab $($index+1)"
+        $active = $index
     }
     Write-Host "All ten tab titles verified through native tab switches"
+    # Explore a repeatable random walk after checking the main path.
+    $rng = [Random]::new(631)
+    foreach ($iteration in 1..12) {
+        $index = $active + $(if ($active -eq 0) { 1 } elseif ($active -eq 9 -or $rng.Next(2) -eq 0) { -1 } else { 1 })
+        [TeaFixture]::Tab($window, $index, 10, $false, $active)
+        Wait-Title $Process ($index+1)
+        $active = $index
+    }
+    while ($active -gt 0) {
+        [TeaFixture]::Tab($window, ($active-1), 10, $false, $active)
+        Wait-Title $Process $active
+        $active--
+    }
+    Write-Host 'Visibility and seeded tab walk passed'
     [TeaFixture]::Navigate($window, "$Origin/page/11")
     Wait-Title $Process 11
     [TeaFixture]::Click($window, 25, 69)
     Wait-Title $Process 1
     [TeaFixture]::Click($window, 61, 69)
     Wait-Title $Process 11
+    Wait-Condition { $Server.Visits('/done/11') -ge 1 } 'first navigation beacon'
+    # The title can change before NavigationCompleted changes Stop to Reload.
+    Start-Sleep -Milliseconds 500
     $visits = $Server.Visits('/done/11')
     [TeaFixture]::Click($window, 97, 69)
     Wait-Condition { $Server.Visits('/done/11') -gt $visits } 'reload beacon'
     Write-Host "Address entry, back, forward, and reload passed"
     foreach ($left in 10..1) {
-        [TeaFixture]::Tab($window, 0, $left, $true)
+        [TeaFixture]::Tab($window, 0, $left, $true, 0)
         if ($left -gt 1) { Wait-Title $Process (12-$left) }
     }
     Write-Host "Closed all ten tabs using their close buttons"
@@ -108,17 +148,20 @@ function Save-Samples($Process, [int]$Round, [string]$Browser, [int]$Tabs) {
                 CPUTime100ns=$p.PercentProcessorTime; CPUPercent=$cpu; PrivateWSBytes=$p.WorkingSetPrivate
             })
         }
+        $departed = @($previous.Keys | Where-Object { !$current.ContainsKey($_) }).Count
         $previous = $current
         if (!$sample) { continue }
         $set = @($rows | Select-Object -Last $tree.Count)
         $matched = @($set | Where-Object { $null -ne $_.CPUPercent })
         if (!$matched.Count) { throw 'No CPU intervals matched' }
         $sum = ($set | Measure-Object PrivateWSBytes -Sum).Sum
-        $cpuSum = ($matched | Measure-Object CPUPercent -Sum).Sum
+        $cpuSum = if (!$departed -and $matched.Count -eq $set.Count) {
+            "{0:N3}%" -f ($matched | Measure-Object CPUPercent -Sum).Sum
+        } else { 'incomplete (process churn)' }
         $hostWS = @($set | Where-Object Group -eq Host)[0].PrivateWSBytes
         $webWS = 0L
         foreach ($row in $set) { if ($row.Group -eq "WebView2") { $webWS += $row.PrivateWSBytes } }
-        Write-Host ("{0} round {1} pages {2} sample {3} | total {4:N1} MiB | host {5:N1} MiB | WebView2 {6:N1} MiB | CPU {7:N3}%" -f $Browser,$Round,$Tabs,$sample,($sum/1MB),($hostWS/1MB),($webWS/1MB),$cpuSum)
+        Write-Host ("{0} round {1} pages {2} sample {3} | total {4:N1} MiB | host {5:N1} MiB | WebView2 {6:N1} MiB | CPU {7}" -f $Browser,$Round,$Tabs,$sample,($sum/1MB),($hostWS/1MB),($webWS/1MB),$cpuSum)
     }
     return $tracked
 }
@@ -151,6 +194,7 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
             if ($proc.HasExited) { throw "Browser exited during startup ($($proc.ExitCode))" }
             $proc.MainWindowHandle -ne 0
         } 'main window'
+        [TeaFixture]::Place($proc.MainWindowHandle)
         Wait-Condition {
             for ($i=1; $i -le $Pages; $i++) {
                 if ($server.Visits("/done/$i") -lt 1) {return $false}
@@ -158,9 +202,14 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
             return $true
         } "$Pages load beacons" 60
         Start-Sleep -Seconds $SettleSeconds
+        [pscustomobject]@{Browser=$Browser;Round=$Round;Pages=$Pages;Viewport=$server.Viewport} |
+            Export-Csv "$dir\viewports.csv" -Append -NoTypeInformation
         $tracked = Save-Samples $proc $Round $Browser $Pages
         if ($CaptureWindow -and $Browser -eq 'TeaTab' -and $Round -eq 1) {
             Save-Window $proc "$dir\TeaTab-$Pages.png"
+        }
+        if ($Pages -eq 1 -and $Browser -eq 'TeaTab') {
+            Test-Recovery $proc $origin $server
         }
         if ($Pages -eq 10 -and $Browser -eq 'TeaTab') {
             Test-Navigation $proc $origin $server
@@ -219,24 +268,30 @@ for ($round=1; $round -le $Rounds; $round++) {
 
 $totals = foreach ($group in ($rows | Where-Object Sample -gt 0 | Group-Object Browser,Pages,Round,Sample)) {
     $first = $group.Group[0]
+    $before = @($rows | Where-Object { $_.Round -eq $first.Round -and $_.Browser -eq $first.Browser -and $_.Pages -eq $first.Pages -and $_.Sample -eq ($first.Sample - 1) })
     foreach ($role in 'Host','WebView2','OtherChildren','Total') {
         $members = @($group.Group | Where-Object { $role -eq 'Total' -or $_.Group -eq $role })
         if (!$members.Count) {continue}
+        $previousCount = @($before | Where-Object { $role -eq 'Total' -or $_.Group -eq $role }).Count
+        $matches = @($members | Where-Object { $null -ne $_.CPUPercent }).Count
+        $stable = $members.Count -eq $matches -and $previousCount -eq $matches
         [pscustomobject]@{
             Browser=$first.Browser; Pages=$first.Pages; Round=$first.Round; Sample=$first.Sample; Group=$role
-            Processes=$members.Count; CPUIntervals=@($members | Where-Object { $null -ne $_.CPUPercent }).Count
+            Processes=$members.Count; CPUIntervals=$matches; Started=$members.Count-$matches; Exited=$previousCount-$matches
             PrivateMiB=($members | Measure-Object PrivateWSBytes -Sum).Sum / 1MB
-            CPUPercent=($members | Measure-Object CPUPercent -Sum).Sum
+            CPUPercent=if ($stable) { ($members | Measure-Object CPUPercent -Sum).Sum } else { $null }
         }
     }
 }
 $totals | Export-Csv "$dir\totals.csv" -NoTypeInformation
 $means = foreach ($group in ($totals | Group-Object Browser,Pages,Group)) {
     $first = $group.Group[0]
+    $complete = @($group.Group | Where-Object { $null -ne $_.CPUPercent })
     [pscustomobject]@{
         Browser=$first.Browser; Pages=$first.Pages; Group=$first.Group
         MeanPrivateMiB=[math]::Round(($group.Group | Measure-Object PrivateMiB -Average).Average,2)
-        MeanCPUPercent=[math]::Round(($group.Group | Measure-Object CPUPercent -Average).Average,4)
+        StableIntervals=$complete.Count; Observations=$group.Count
+        MeanCPUPercent=if ($complete.Count) { [math]::Round(($complete | Measure-Object CPUPercent -Average).Average,4) } else { $null }
     }
 }
 $means | Export-Csv "$dir\means.csv" -NoTypeInformation

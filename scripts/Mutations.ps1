@@ -1,0 +1,42 @@
+#Requires -Version 7.2
+# Each mutant has to compile and fail its named assertion. A missing test or
+# compiler error is an infrastructure error, not a detected mutation.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = (Resolve-Path "$PSScriptRoot/..").Path
+$work = Join-Path ([IO.Path]::GetTempPath()) ("teatab-mutants-" + [guid]::NewGuid().ToString("N"))
+$null = New-Item -ItemType Directory -Path $work
+try {
+    foreach ($part in 'Cargo.toml','Cargo.lock','assets','src','build.rs') {
+        Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
+    }
+    $mutations = @(
+        @('navigation.rs','u.username().is_empty()', 'true', 'navigation::tests::blocks_non_web_targets_and_credentials'),
+        @('navigation.rs','"https" | "http"', '"https" | "http" | "file"', 'navigation::tests::blocks_non_web_targets_and_credentials'),
+        @('navigation.rs','url::Host::Domain(name) => name == "localhost"', 'url::Host::Domain(name) => name.starts_with("127.") || name == "localhost"', 'navigation::tests::loopback_defaults_never_apply_to_external_names')
+    )
+    if ($IsWindows) {
+        $mutations += ,@('memory.rs','pids.contains(&parent)','parent != 0','memory::tests::includes_host_and_deep_children_only_once')
+    }
+    foreach ($mutation in $mutations) {
+        $file,$before,$after,$test = $mutation
+        $source = Join-Path $work "src/$file"
+        $text = [IO.File]::ReadAllText($source)
+        if ([regex]::Matches($text, [regex]::Escape($before)).Count -ne 1) {
+            throw "Mutation target changed in $file ($before)"
+        }
+        try {
+            [IO.File]::WriteAllText($source,$text.Replace($before,$after))
+            $output = & cargo test --locked --manifest-path "$work/Cargo.toml" --target-dir "$root/target" --bin TeaTab $test -- --exact 2>&1 | Out-String
+            if ($LASTEXITCODE -eq 0 -or !$output.Contains("test $test ... FAILED") -or !$output.Contains("test result: FAILED")) {
+                throw "Undetected mutation or test harness error in $file ($before) $output"
+            }
+            Write-Host "Mutation detected by $test ($before)"
+        } finally {
+            [IO.File]::WriteAllText($source,$text)
+        }
+    }
+} finally {
+    Remove-Item -LiteralPath $work -Recurse -Force
+}
+exit 0

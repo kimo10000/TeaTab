@@ -13,6 +13,7 @@ public sealed class TeaFixture : IDisposable
 {
     private readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
     private readonly ConcurrentDictionary<string, int> seen = new ConcurrentDictionary<string, int>();
+    public string Viewport { get; private set; } = "";
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public int Visits(string path) => seen.TryGetValue(path, out var n) ? n : 0;
 
@@ -39,17 +40,29 @@ public sealed class TeaFixture : IDisposable
                 using var reader = new StreamReader(stream, Encoding.ASCII);
                 string line = reader.ReadLine();
                 if (line == null) return;
-                string path = line.Split(' ')[1];
+                string[] parts = line.Split(' ');
+                if (parts.Length < 2) return;
+                string path = parts[1];
                 while (!string.IsNullOrEmpty(reader.ReadLine())) { }
                 string html = "";
-                if (path.StartsWith("/done/")) {
+                if (path == "/drop") {
+                    seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                    return; // close the socket without returning an HTTP response
+                } else if (path == "/blank") {
+                    html = "<!doctype html><script>location.replace('about:blank')</script>";
+                } else if (path.StartsWith("/size/")) {
+                    Viewport = path.Substring(6);
+                } else if (path.StartsWith("/done/") || path.StartsWith("/visible/")) {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
                 } else if (path.StartsWith("/page/") && int.TryParse(path.Substring(6), out int id)) {
                     html = "<!doctype html><meta charset=utf-8><title>Fixture " + id +
                         "</title><style>body{font:16px Segoe UI;margin:8% auto;max-width:42em;color:#402117}" +
                         "a{color:#9d3512}</style><h1>Page " + id +
                         "</h1><p>TeaTab local navigation test</p><a href=/page/11>Continue</a>" +
-                        "<script>window.addEventListener('load',()=>fetch('/done/" + id + "'))</script>";
+                        "<script>const visible=()=>{if(!document.hidden)fetch('/visible/" + id + "')};" +
+                        "const size=()=>fetch('/size/'+innerWidth+'x'+innerHeight);" +
+                        "document.addEventListener('visibilitychange',visible);window.onresize=size;" +
+                        "window.onload=()=>{visible();size();fetch('/done/" + id + "')}</script>";
                 }
                 var bytes = Encoding.UTF8.GetBytes(html);
                 var headers = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + bytes.Length + "\r\n\r\n");
@@ -69,6 +82,31 @@ public sealed class TeaFixture : IDisposable
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint msg, int w, int l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr h, uint msg, int w, string text);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr h, IntPtr after, string name, string text);
+
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint action, uint param, out Rect r, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW", ExactSpelling = true)]
+    static extern IntPtr ReadEdit(IntPtr h, uint msg, int w, StringBuilder value);
+
+    public static string Address(IntPtr h) {
+        var edit = FindWindowExW(h, IntPtr.Zero, "Edit", null);
+        var buffer = new StringBuilder(4096);
+        ReadEdit(edit, 0x000d, buffer.Capacity, buffer);
+        return buffer.ToString();
+    }
+
+    public static void Place(IntPtr h) {
+        var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            if (!SystemParametersInfoW(48, 0, out Rect work, 0)) throw new Exception("No desktop work area");
+            double scale = GetDpiForWindow(h) / 96.0;
+            int w = Math.Min((int)(1200 * scale), work.right - work.x - 24);
+            int height = Math.Min((int)(800 * scale), work.bottom - work.y - 24);
+            if (!SetWindowPos(h, IntPtr.Zero, work.x + (work.right-work.x-w)/2,
+                work.y + (work.bottom-work.y-height)/2, w, height, 0))
+                throw new Exception("Could not set benchmark window size");
+        } finally { SetThreadDpiAwarenessContext(old); }
+    }
 
     public static int[] Bounds(IntPtr h) {
         GetClientRect(h, out Rect r);
@@ -90,13 +128,15 @@ public sealed class TeaFixture : IDisposable
             throw new Exception("Could not send native mouse events");
     }
 
-    public static void Tab(IntPtr h, int slot, int count, bool close) {
+    public static void Tab(IntPtr h, int index, int count, bool close, int active) {
         var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try {
             if (!GetClientRect(h, out Rect r)) throw new Exception("No client area");
             double avail = r.right * 96.0 / GetDpiForWindow(h) - 64;
             int visible = Math.Min(count, Math.Max(1, (int)(avail / 80)));
-            if (slot >= visible - 1 && slot + 1 < count) slot = visible - 2;
+            int first = Math.Min(Math.Max(0, active - visible/2), count - visible);
+            int slot = index - first;
+            if (slot < 0 || slot >= visible) throw new Exception("Requested tab is off screen");
             double step = Math.Min(220,avail / visible);
             Click(h,10 + step * slot + (close ? step - 19.5 : 20), 22);
         } finally { SetThreadDpiAwarenessContext(old); }

@@ -2,6 +2,8 @@ name: Windows
 on:
   push:
     branches: [main, milestone-1]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,12 +39,16 @@ jobs:
         with:
           path: target
           key: windows-msvc-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}-1
+      - name: Check project decisions and browser safeguards
+        run: ./scripts/Verify.ps1
       - name: Format
         run: cargo fmt --check
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
+      - name: Test critical mutations in a temporary copy
+        run: ./scripts/Mutations.ps1
       - name: Release build
         run: cargo build --locked --release
       - name: Store build dependencies
@@ -51,12 +57,6 @@ jobs:
         with:
           path: target
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
-      - name: Save portable build
-        uses: actions/upload-artifact@v6
-        with:
-          name: TeaTab-Windows-x64
-          path: target/release/TeaTab.exe
-          if-no-files-found: error
       - name: Launch the native window
         run: |
           $env:TEATAB_PROFILE_DIR = Join-Path $env:RUNNER_TEMP 'native-smoke'
@@ -75,3 +75,9 @@ jobs:
           name: TeaTab-measurements
           path: measurements/
           if-no-files-found: warn
+      - name: Save portable build
+        uses: actions/upload-artifact@v6
+        with:
+          name: TeaTab-Windows-x64
+          path: target/release/TeaTab.exe
+          if-no-files-found: error
