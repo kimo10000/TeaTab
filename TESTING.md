@@ -34,12 +34,15 @@ Use the same PC and network for TeaTab and Edge. Record the Windows version, run
 | Flow | Observable check |
 |---|---|
 | Launch and exit | A native title, one host at zero pages, no surviving test processes |
+| First navigation | After measuring the empty window, enter a loopback address without a scheme. Verify the fully qualified URL, page title and load signal |
 | New tab and edit | Click plus, enter the next local URL and verify its title |
 | Origin change | A document replaces itself with about:blank and the native edit field updates |
 | Dropped connection | Close the server socket before a response, recover in that tab and return to the existing one |
 | Ten live tabs | Each page sends a load beacon. Selecting tabs triggers title and visibility checks |
 | Exploration | Twelve repeatable random neighbor switches using seed 631 |
-| Navigation | Address entry, Back, Forward and a fresh load signal on Reload |
+| Navigation | Focus the address bar before Back and Forward. Verify the visible title and address together, then check for a new load signal on Reload |
+| Same-page link | Enter a fragment on the current page and verify that the toolbar can still reload it |
+| Viewport | Require visible page dimensions on both browsers. Compare TeaTab's content area against the native client bounds in every populated case |
 | Close | Native close targets remove each tab in order and the app exits |
 
 The loopback server supplies test documents. They run in the installed engines. No rendering, navigation or memory counter is simulated. Re-run the full Windows workflow before landing changes. The mutation check edits disposable copies of selected conditions and requires the corresponding tests to fail by assertion.

@@ -214,14 +214,27 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
             return $true
         } "$Pages load beacons" 60
         Start-Sleep -Seconds $SettleSeconds
-        if ($Pages -and $server.Viewport -notmatch '^[1-9]\d*x[1-9]\d*$') {
+        $viewport = $server.Viewport
+        if ($Pages -and $viewport -notmatch '^[1-9]\d*x[1-9]\d*$') {
             throw "Missing visible viewport for $Browser with $Pages pages"
         }
-        [pscustomobject]@{Browser=$Browser;Round=$Round;Pages=$Pages;Viewport=$server.Viewport} |
+        if ($Pages -and $Browser -eq 'TeaTab') {
+            [TeaFixture]::CheckPageBounds($proc.MainWindowHandle, $viewport)
+        }
+        [pscustomobject]@{Browser=$Browser;Round=$Round;Pages=$Pages;Viewport=$viewport} |
             Export-Csv "$dir\viewports.csv" -Append -NoTypeInformation
         $tracked = Save-Samples $proc $Round $Browser $Pages
         if ($CaptureWindow -and $Browser -eq 'TeaTab' -and $Round -eq 1) {
             Save-Window $proc "$dir\TeaTab-$Pages.png"
+        }
+        if ($Pages -eq 0 -and $Browser -eq 'TeaTab') {
+            # Start the first renderer from the native edit control after sampling the empty shell.
+            $window = $proc.MainWindowHandle
+            [TeaFixture]::Navigate($window, "127.0.0.1:$($server.Port)/page/1")
+            Wait-Title $proc 1
+            Wait-Condition { [TeaFixture]::Address($window) -eq "$origin/page/1" } 'first address'
+            Wait-Condition { $server.Visits('/done/1') -gt 0 } 'first live page'
+            Write-Host 'Native empty tab started WebView2 on the first typed address'
         }
         if ($Pages -eq 1 -and $Browser -eq 'TeaTab') {
             Test-Recovery $proc $origin $server
@@ -229,6 +242,8 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
         if ($Pages -eq 10 -and $Browser -eq 'TeaTab') {
             Test-Navigation $proc $origin $server
         } else {
+            # The first navigation and recovery checks may have started new descendants.
+            foreach ($p in (Get-Tree $proc.Id)) { $tracked[$p.IDProcess] = $p.ElapsedTime }
             if (!$proc.CloseMainWindow()) { throw "Could not request window close" }
         }
         if (!$proc.WaitForExit(15000) -or $proc.ExitCode -ne 0) { throw "Unclean exit ($Browser)" }

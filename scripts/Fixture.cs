@@ -13,7 +13,8 @@ public sealed class TeaFixture : IDisposable
 {
     private readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
     private readonly ConcurrentDictionary<string, int> seen = new ConcurrentDictionary<string, int>();
-    public string Viewport { get; private set; } = "";
+    private volatile string viewport = "";
+    public string Viewport => viewport;
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public int Visits(string path) => seen.TryGetValue(path, out var n) ? n : 0;
 
@@ -51,7 +52,7 @@ public sealed class TeaFixture : IDisposable
                 } else if (path == "/blank") {
                     html = "<!doctype html><script>location.replace('about:blank')</script>";
                 } else if (path.StartsWith("/size/")) {
-                    Viewport = path.Substring(6);
+                    viewport = path.Substring(6);
                 } else if (path.StartsWith("/done/") || path.StartsWith("/visible/")) {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
                 } else if (path.StartsWith("/page/") && int.TryParse(path.Substring(6), out int id)) {
@@ -59,10 +60,10 @@ public sealed class TeaFixture : IDisposable
                         "</title><style>body{font:16px Segoe UI;margin:8% auto;max-width:42em;color:#402117}" +
                         "a{color:#9d3512}</style><h1>Page " + id +
                         "</h1><p>TeaTab local navigation test</p><a href=/page/11>Continue</a>" +
-                        "<script>const visible=()=>{if(!document.hidden)fetch('/visible/" + id + "')};" +
-                        "const size=()=>fetch('/size/'+innerWidth+'x'+innerHeight);" +
+                        "<script>const size=()=>{if(!document.hidden)fetch('/size/'+innerWidth+'x'+innerHeight)};" +
+                        "const visible=()=>{if(!document.hidden){size();fetch('/visible/" + id + "')}};" +
                         "document.addEventListener('visibilitychange',visible);window.onresize=size;" +
-                        "window.onload=()=>{visible();size();fetch('/done/" + id + "')}</script>";
+                        "window.onload=()=>{visible();fetch('/done/" + id + "')}</script>";
                 }
                 var bytes = Encoding.UTF8.GetBytes(html);
                 var headers = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + bytes.Length + "\r\n\r\n");
@@ -105,6 +106,19 @@ public sealed class TeaFixture : IDisposable
             if (!SetWindowPos(h, IntPtr.Zero, work.x + (work.right-work.x-w)/2,
                 work.y + (work.bottom-work.y-height)/2, w, height, 0))
                 throw new Exception("Could not set benchmark window size");
+        } finally { SetThreadDpiAwarenessContext(old); }
+    }
+
+    public static void CheckPageBounds(IntPtr h, string measured) {
+        var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            if (!GetClientRect(h, out Rect r)) throw new Exception("No client area");
+            double scale = GetDpiForWindow(h) / 96.0;
+            string[] size = measured.Split('x');
+            // The toolbar is 96 DIPs high. Allow for independent CSS and window rounding.
+            if (Math.Abs(int.Parse(size[0]) - r.right / scale) > 2 ||
+                Math.Abs(int.Parse(size[1]) - (r.bottom / scale - 96)) > 2)
+                throw new Exception("Reported viewport differs from the visible TeaTab page: " + measured);
         } finally { SetThreadDpiAwarenessContext(old); }
     }
 

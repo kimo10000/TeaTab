@@ -10,6 +10,8 @@ The app accepts HTTP and HTTPS addresses and rejects URL credentials. It prefers
 
 Permission requests are denied while the permission UI is pending. WebView2 handles normal network and certificate validation. TeaTab adds no certificate exceptions, disables no sandbox feature and supplies no browser launch flags. The app makes no attempt to write Windows default-browser associations.
 
+Microsoft lists Google Authentication as unsupported in embedded WebView2 windows. A visible login screen does not confirm a usable session. TeaTab does not impersonate another browser or import cookies to work around provider restrictions. The [manual checks](TESTING.md) distinguish public playback, account access and protected video.
+
 ## Data and network activity
 
 WebView2 stores cookies, cache and other browsing data in `%LOCALAPPDATA%\TeaTab\Profile`. A session can persist after closing the window. The app disables built-in password saving and general autofill. It has no private mode yet. The benchmark sets `TEATAB_PROFILE_DIR` to a different temporary directory for every case. Avoid running a second instance with the same profile when measuring.
