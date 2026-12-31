@@ -84,10 +84,15 @@ function Test-Navigation($Process, [string]$Origin, [TeaFixture]$Server) {
     Write-Host 'Visibility and seeded tab walk passed'
     [TeaFixture]::Navigate($window, "$Origin/page/11")
     Wait-Title $Process 11
+    # Focus the native address field before each history command.
+    [TeaFixture]::Click($window, 130, 69)
     [TeaFixture]::Click($window, 25, 69)
     Wait-Title $Process 1
+    Wait-Condition { [TeaFixture]::Address($window) -eq "$Origin/page/1" } 'address after Back' 5
+    [TeaFixture]::Click($window, 130, 69)
     [TeaFixture]::Click($window, 61, 69)
     Wait-Title $Process 11
+    Wait-Condition { [TeaFixture]::Address($window) -eq "$Origin/page/11" } 'address after Forward' 5
     Wait-Condition { $Server.Visits('/done/11') -ge 1 } 'first navigation beacon'
     # The title can change before NavigationCompleted changes Stop to Reload.
     Start-Sleep -Milliseconds 500
@@ -95,6 +100,13 @@ function Test-Navigation($Process, [string]$Origin, [TeaFixture]$Server) {
     [TeaFixture]::Click($window, 97, 69)
     Wait-Condition { $Server.Visits('/done/11') -gt $visits } 'reload beacon'
     Write-Host "Address entry, back, forward, and reload passed"
+    [TeaFixture]::Navigate($window, "$Origin/page/11#section")
+    Wait-Condition { [TeaFixture]::Address($window) -eq "$Origin/page/11#section" } 'fragment address'
+    Start-Sleep -Milliseconds 500
+    $visits = $Server.Visits('/done/11')
+    [TeaFixture]::Click($window, 97, 69)
+    Wait-Condition { $Server.Visits('/done/11') -gt $visits } 'reload after fragment navigation' 10
+    Write-Host "Focused history navigation and reload after a fragment change passed"
     foreach ($left in 10..1) {
         [TeaFixture]::Tab($window, 0, $left, $true, 0)
         if ($left -gt 1) { Wait-Title $Process (12-$left) }
@@ -202,6 +214,9 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
             return $true
         } "$Pages load beacons" 60
         Start-Sleep -Seconds $SettleSeconds
+        if ($Pages -and $server.Viewport -notmatch '^[1-9]\d*x[1-9]\d*$') {
+            throw "Missing visible viewport for $Browser with $Pages pages"
+        }
         [pscustomobject]@{Browser=$Browser;Round=$Round;Pages=$Pages;Viewport=$server.Viewport} |
             Export-Csv "$dir\viewports.csv" -Append -NoTypeInformation
         $tracked = Save-Samples $proc $Round $Browser $Pages
