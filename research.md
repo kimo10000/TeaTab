@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+- A recycled parent PID added an unrelated build tool to Edge. Validate creation order on every link before sampling or checking exit. The original 927-row baseline had no such links.
+
 - The [Gunwale reference](https://github.com/Hansolox80/gunwale) uses Wry and an embedded web interface. A Linux launch of v1.0.0-beta.8 opened a window but network lookups failed. The Windows shell is independent because its toolbar and website trust boundary need different designs.
 - [Windows preflight](https://github.com/kimo10000/TeaTab/actions/runs/52934761509) found x64 MSVC, Edge 159 and WebView2 158 on the hosted Windows runner. Use the version of windows-rs required by webview2-com 0.39.1 to avoid duplicate COM types.
 - [First launch](https://github.com/kimo10000/TeaTab/actions/runs/52935411095) failed despite a passing release build. Explicitly converting the icon to premultiplied BGRA, improving shutdown and adding diagnostics preceded a passing native launch. The original run did not isolate a single cause. Keep executable launch checks.

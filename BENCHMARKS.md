@@ -24,7 +24,7 @@ After measuring, the ten-page TeaTab case uses native tab controls, checks every
 
 ## Measurements
 
-The script follows creating process IDs from the launched PID in Windows raw performance data. It records the executable, WebView2 descendants and other children separately. Edge's renderers appear under other children. The total already includes every group.
+The script follows creating process IDs from the launched PID in Windows raw performance data. A child must have started at or after its parent. Windows can reuse a PID while an older child still records that number. It records the executable, WebView2 descendants and other children separately. Edge's renderers appear under other children. The total already includes every group.
 
 - **Private working set** counts private pages resident in RAM at the sample time. It excludes shared pages. It differs from private committed memory and GPU memory.
 - **CPU** is the change in cumulative process CPU time divided by the elapsed counter time and the machine's logical processor count, expressed as a percentage. A new process needs two observations with the same PID and creation counter. The raw file leaves its first CPU value blank. Check the CPU interval count for process churn.

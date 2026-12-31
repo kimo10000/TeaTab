@@ -14,3 +14,14 @@ if ($source -match 'SetUserAgent\(|AddHostObjectToScript\(|add_WebMessageReceive
     throw 'Unexpected host integration, security override or working-set manipulation'
 }
 Write-Host 'Decision pages and direct WebView2 configuration verified'
+
+. "$PSScriptRoot/ProcessTree.ps1"
+# Process 3 was created after the root but before the current holder of PID 2.
+# Its own child must also be excluded. Valid equal timestamps are permitted.
+$fixture = foreach ($row in @(@(5,2,20), @(4,3,30), @(3,2,15), @(1,0,10), @(2,1,20))) {
+    [pscustomobject]@{IDProcess=[uint32]$row[0]; CreatingProcessID=[uint32]$row[1]; ElapsedTime=[uint64]$row[2]}
+}
+$actual = @(Select-ProcessTree 1 $fixture | ForEach-Object IDProcess | Sort-Object)
+if (($actual -join ',') -ne '1,2,5') { throw "Wrong process tree after PID reuse: $actual" }
+if (@(Select-ProcessTree 6 $fixture).Count) { throw 'Missing root matched a process' }
+Write-Host 'Process creation order and PID reuse verified'

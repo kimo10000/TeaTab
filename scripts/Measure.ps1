@@ -18,6 +18,7 @@ $dir = Join-Path $OutputDir ([datetime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 $null = New-Item -ItemType Directory $dir
 $logical = [Environment]::ProcessorCount
 Add-Type -Path "$PSScriptRoot\Fixture.cs"
+. "$PSScriptRoot/ProcessTree.ps1"
 $rows = [Collections.Generic.List[object]]::new()
 
 function Wait-Condition([scriptblock]$Condition, [string]$Label, [int]$Timeout = 30) {
@@ -116,15 +117,7 @@ function Test-Navigation($Process, [string]$Origin, [TeaFixture]$Server) {
 
 function Get-Tree([int]$RootId) {
     $all = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property Name,IDProcess,CreatingProcessID,WorkingSetPrivate,PercentProcessorTime,Timestamp_Sys100NS,ElapsedTime)
-    $ids = [Collections.Generic.HashSet[uint32]]::new()
-    $null = $ids.Add($RootId)
-    do {
-        $before = $ids.Count
-        foreach ($p in $all) {
-            if ($ids.Contains($p.CreatingProcessID)) { $null = $ids.Add($p.IDProcess) }
-        }
-    } while ($before -ne $ids.Count)
-    $all | Where-Object { $ids.Contains($_.IDProcess) }
+    Select-ProcessTree $RootId $all
 }
 
 function Save-Samples($Process, [int]$Round, [string]$Browser, [int]$Tabs) {
