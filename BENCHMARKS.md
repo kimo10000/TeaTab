@@ -48,3 +48,11 @@ This workload measures a settled browser on small local documents. It cannot pre
 After the first run, the measurement script began counting both process arrivals and departures. CPU totals are blank if the PID and creation-counter set changes between samples. CPU means cover stable intervals only. Each mean includes its coverage count. Short-lived processes between samples can still be missed, and stable intervals may favor quieter periods. Never infer a CPU ranking from these small runs.
 
 The script places both outer windows in the same desktop work area. Each visible page reports its dimensions in CSS pixels on load, activation and resize. Hidden documents stay silent. The script saves those readings in `viewports.csv` and checks TeaTab's viewport against the client area below the toolbar. Native toolbars can take different amounts of space. Zero-content windows have no fixture viewport. Navigation and network fault checks run after measurement.
+
+## Milestone 2 workload
+
+Both fully loaded TeaTab cases use `--load-all --mode=performance`. All original load signals, CPU intervals, memory checks and tab actions remain required.
+
+The separate `TeaTab-Lazy` rows represent **one loaded page and nine waiting URLs**. The workload uses the same fresh profiles, settling time and process-tree counters. The test verifies zero background document requests before selection. Compare this case only with workloads that explicitly defer documents.
+
+After sampling, the test selects the ninth tab, waits for a short test-only idle threshold and returns to the tenth. It requires the WebView2 suspension and resume confirmations, a new visibility signal and exactly one document request per selected page. The first round uses a zero warm limit and a one-second idle threshold. With `-ExerciseBudget`, even rounds use the same idle time with no count limit and an intentionally unreachable 1 MiB target. This requires a complete private working set reading. CI uses both triggers. These settings do not describe normal use. The measurement precedes suspension and cannot establish savings from suspension.

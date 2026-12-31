@@ -47,3 +47,21 @@ Use the same PC and network for TeaTab and Edge. Record the Windows version, run
 | Close | Native close targets remove each tab in order and the app exits |
 
 The loopback server supplies test documents. They run in the installed engines. No rendering, navigation or memory counter is simulated. Re-run the full Windows workflow before landing changes. The mutation check edits disposable copies of selected conditions and requires the corresponding tests to fail by assertion.
+
+## Milestone 2 lifecycle
+
+| Action | Expected result |
+|---|---|
+| Launch ten URLs in the deferred workload | Page 10 loads. No other document requests occur before selection. |
+| Select tab 9, wait and return to 10 | Tab 10 shows pause bars. WebView2 confirms suspension and resume. The original page becomes visible without another navigation. |
+| Close a loaded neighbor and a waiting tab | The active page stays selected and the waiting address never loads. |
+| Repeat the original fully loaded comparison | Ten separate load signals precede measurement. Every original navigation and shutdown check still runs. |
+
+The Windows workflow tests both triggers. Round one allows no warm tabs. Round two disables the count limit and sets a 1 MiB soft budget. In both cases the foreground page must survive.
+
+### Further checks on Windows 10 and 11
+
+1. Start with `--warm-tabs=0 --idle-seconds=3`. Type a second URL and press Ctrl+Shift+Enter. Check the hollow circle and unchanged foreground page. Select the new tab and wait for pause bars on the first.
+2. Press Ctrl+Shift+K once and hold the keys. Verify one underline, switch away and confirm protection persists. Toggle it off. Check that an audibly playing page stays awake.
+3. Try `--mode=performance`, `--mode=eco` and a custom soft target. Verify that no document is unloaded, even if the budget is unreachable.
+4. On a page with a text field, verify the draft survives suspension. Check silent video, live calls and uploads separately. Do not rely on automatic protection for those activities.

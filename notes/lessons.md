@@ -11,3 +11,5 @@
 - A correct window title hid a stale address after Back. Exercise history with the edit control focused and check both fields. Transfer focus only after an accepted command so an unavailable shortcut preserves the draft.
 - Hidden documents reported dimensions larger than the actual client area. Capture size on activation as well as load and resize, then check it against the window.
 - In [PR run 52974702836](https://github.com/kimo10000/TeaTab/actions/runs/52974702836), a build tool predated its apparent Edge parent by 234 seconds. Check creation order on every parent link before including a process in memory or exit checks. Replaying all six captured samples isolated the unrelated process.
+- Holding the protection shortcut can send repeated key-down events in both the native field and the page. Check the previous key state in both paths.
+- Removing a background tab leaves the foreground title unchanged. Require a close confirmation alongside the absence of a document request.
