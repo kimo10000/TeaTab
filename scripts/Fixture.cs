@@ -17,6 +17,7 @@ public sealed class TeaFixture : IDisposable
     public string Viewport => viewport;
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public int Visits(string path) => seen.TryGetValue(path, out var n) ? n : 0;
+    public volatile bool Unavailable;
 
     public TeaFixture() {
         listener.Start();
@@ -46,7 +47,30 @@ public sealed class TeaFixture : IDisposable
                 string path = parts[1];
                 while (!string.IsNullOrEmpty(reader.ReadLine())) { }
                 string html = "";
-                if (path == "/drop") {
+                if (path.StartsWith("/case/") && int.TryParse(path.Substring(6), out int test)) {
+                    int visit = seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                    if (Unavailable && test == 5) {
+                        byte[] failure = Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Type: text/html\r\nContent-Length: 5\r\n\r\nretry");
+                        stream.Write(failure, 0, failure.Length);
+                        return;
+                    }
+                    string extra = "";
+                    if (test == 2) extra = "<textarea></textarea><script>document.querySelector('textarea').value='draft';document.addEventListener('visibilitychange',()=>{if(!document.hidden && document.querySelector('textarea').value==='draft')fetch('/check/draft')})</script>";
+                    if (test == 3) extra = "<video muted></video>";
+                    if (test == 4) extra = "<script>fetch('/check/upload',{method:'POST',body:'test'})</script>";
+                    if (test == 6) extra = "<script>history.replaceState(null,'','/other-route')</script>";
+                    if (test == 7) extra = "<div id=host></div><script>const field=document.createElement('input'); field.value='private';document.getElementById('host').attachShadow({mode:'closed'}).append(field)</script>";
+                    if (test == 9) {
+                        extra = "<script>const report=()=>{if(scrollY===735)fetch('/check/scroll-" + visit + "')};addEventListener('scroll',report);" +
+                            (visit == 1 ? "addEventListener('load',()=>scrollTo(0,735));" : "") + "</script>";
+                    }
+                    html = "<!doctype html><meta charset=utf-8><title>Fixture " + test +
+                        "</title><style>body{font:18px Segoe UI;margin:60px auto;max-width:34em;height:2800px;color:#402117}h1{color:#9d3512}</style>" +
+                        "<h1>Page " + test + "</h1><p>TeaTab tab recovery test</p>" + extra +
+                        "<h2 style='margin-top:685px'>Reading position</h2><script>addEventListener('load',()=>fetch('/ready/" + test + "'))</script>";
+                } else if (path.StartsWith("/ready/") || path.StartsWith("/check/")) {
+                    seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                } else if (path == "/drop") {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
                     return; // close the socket without returning an HTTP response
                 } else if (path == "/blank") {

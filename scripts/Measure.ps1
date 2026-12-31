@@ -344,6 +344,9 @@ function Save-Window($Process,[string]$Path) {
     deferred = 'TeaTab-Lazy has 1 loaded page and 9 deferred URLs. It is separate from the fully loaded comparison.'
     exerciseBudgetOnEvenRounds = [bool]$ExerciseBudget
 } | ConvertTo-Json | Set-Content "$dir\environment.json"
+. "$PSScriptRoot/Unload.ps1"
+Invoke-UnloadCheck $false
+Invoke-UnloadCheck $true
 for ($round=1; $round -le $Rounds; $round++) {
     Invoke-Case 'TeaTab-Lazy' $round 1
     $order = if ($round % 2) { 'TeaTab','Edge' } else { 'Edge','TeaTab' }
