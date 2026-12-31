@@ -2,6 +2,12 @@
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Position {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     Lazy,
     #[default]
@@ -9,6 +15,7 @@ pub enum State {
     Warm(Instant),
     Suspending(u64),
     Suspended,
+    Unloaded(Position),
 }
 
 impl State {
@@ -36,6 +43,7 @@ impl State {
 pub struct Policy {
     warm_limit: usize,
     idle: Duration,
+    unload: Option<Duration>,
     budget: Option<usize>,
     pressure: bool,
 }
@@ -43,11 +51,12 @@ pub struct Policy {
 impl Policy {
     pub fn launch(args: &[String]) -> Self {
         let option = |name: &str| args.iter().find_map(|v| v.strip_prefix(name));
-        let (limit, seconds) = match option("--mode=") {
-            Some("performance") => (usize::MAX, 300),
-            Some("eco") => (1, 30),
-            _ => (6, 300),
+        let (limit, seconds, unload) = match option("--mode=") {
+            Some("performance") => (usize::MAX, 300, 0),
+            Some("eco") => (1, 30, 300),
+            _ => (6, 300, 1800),
         };
+        let unload = option("--unload-seconds=").map_or(unload, |v| v.parse::<u64>().unwrap_or(0));
         let warm = option("--warm-tabs=").and_then(|v| v.parse().ok());
         let idle = option("--idle-seconds=").and_then(|v| v.parse::<u64>().ok());
         let budget = option("--budget-mib=")
@@ -57,9 +66,18 @@ impl Policy {
         Self {
             warm_limit: warm.unwrap_or(limit),
             idle: Duration::from_secs(idle.unwrap_or(seconds).max(1)),
+            unload: (unload > 0).then(|| Duration::from_secs(unload)),
             budget,
             pressure: false,
         }
+    }
+
+    pub fn monitors_activity(&self) -> bool {
+        self.unload.is_some()
+    }
+
+    pub fn deadline(&self, since: Instant) -> Option<Instant> {
+        since.checked_add(self.unload?)
     }
 
     // Only a complete private working set can trigger the optional soft budget.
@@ -81,15 +99,21 @@ impl Policy {
         for (index, state) in tabs {
             if let State::Warm(since) = state {
                 warm += 1;
-                if now.duration_since(since) >= self.idle {
+                if now.duration_since(since) >= self.idle
+                    || self.deadline(since).is_some_and(|due| due <= now)
+                {
                     oldest = Some(oldest.map_or((since, index), |t| (since, index).min(t)));
                 }
             }
         }
-        if !self.pressure && warm <= self.warm_limit {
+        let (since, index) = oldest?;
+        if !self.pressure
+            && warm <= self.warm_limit
+            && self.deadline(since).is_none_or(|due| due > now)
+        {
             return None;
         }
-        oldest.map(|(_, index)| index)
+        Some(index)
     }
 }
 
@@ -102,6 +126,33 @@ mod tests {
         let mut state = State::Lazy;
         state.hide(Instant::now());
         assert_eq!(state, State::Lazy);
+    }
+
+    #[test]
+    fn unloading_is_age_based_and_never_selects_an_unloaded_view() {
+        let start = Instant::now();
+        let config = |value: &str| Policy::launch(&[value.into()]);
+        let balanced = Policy::launch(&[]);
+        let eco = config("--mode=eco");
+        let performance = config("--mode=performance");
+        assert!(balanced.monitors_activity());
+        assert_eq!(
+            balanced.deadline(start),
+            Some(start + Duration::from_secs(1800))
+        );
+        assert_eq!(eco.deadline(start), Some(start + Duration::from_secs(300)));
+        assert_eq!(performance.deadline(start), None);
+        assert!(!config("--unload-seconds=0").monitors_activity());
+        assert!(!config("--unload-seconds=-3").monitors_activity());
+        let p = config("--unload-seconds=2");
+        let tabs = [State::Unloaded(Position::default()), State::Warm(start)];
+        assert_eq!(p.candidate(tabs.into_iter().enumerate(), start), None);
+        let later = start + Duration::from_secs(2);
+        assert_eq!(p.candidate(tabs.into_iter().enumerate(), later), Some(1));
+        let mut discarded = tabs[0];
+        discarded.hide(later);
+        assert!(!discarded.finish(7, true, later));
+        assert_eq!(discarded, tabs[0]);
     }
 
     #[test]
@@ -140,7 +191,7 @@ mod tests {
         assert_eq!(pick(29), None);
         assert_eq!(pick(30), Some(4));
         assert_eq!(pick(40), Some(4));
-        let now = start + Duration::from_secs(3600);
+        let now = start + Duration::from_secs(299);
         let fewer = tabs[..4].iter().copied().enumerate();
         assert_eq!(p.candidate(fewer, now), None);
         let fast = Policy::launch(&["--mode=performance".into()]);

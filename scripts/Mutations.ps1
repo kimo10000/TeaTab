@@ -25,6 +25,10 @@ try {
         $mutations += ,@('memory.rs','entry.0 > snapshot_time','false','memory::tests::replaced_process_invalidates_the_reading')
         $mutations += ,@('app.rs','submitted?;', 'let _ = submitted;', 'app::tests::rejected_navigation_preserves_address_without_querying_the_failed_controller')
         $mutations += ,@('app.rs','!self.protected','true','app::tests::suspension_respects_activity_protection_and_retry_delay')
+        $mutations += ,@('app.rs','self.view_id == view','true','app::tests::close_requires_the_same_hidden_generation_and_ticket')
+        $mutations += ,@('app.rs','!self.forward','true','app::tests::history_or_protection_prevents_automatic_discard')
+        $mutations += ,@('activity.rs','method != "GET"','false','activity::tests::require_one_confirmed_read_only_document')
+        $mutations += ,@('activity.rs','!matches!(method, "GET" | "HEAD")','false','activity::tests::transfers_and_activity_block_eviction_for_this_view')
     }
     foreach ($mutation in $mutations) {
         $file,$before,$after,$test = $mutation

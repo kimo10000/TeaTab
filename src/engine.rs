@@ -1,10 +1,11 @@
 //! COM callbacks run on the UI apartment. Post work back to the event loop so
 //! that closing or switching a tab never re-enters WebView2 inside a callback.
 use crate::{
+    activity::Activity,
     app::{Event, enqueue, shortcut},
     navigation,
 };
-use std::path::PathBuf;
+use std::{path::PathBuf, rc::Rc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::Foundation::{E_FAIL, HWND, RECT},
@@ -60,22 +61,31 @@ pub fn open(env: &Environment, hwnd: HWND, id: u64) -> Result<()> {
 pub struct Page {
     pub controller: Controller,
     pub web: ICoreWebView2,
+    activity: Rc<Activity>,
+    closed: bool,
 }
 
 impl Drop for Page {
     fn drop(&mut self) {
         // Close releases all controller event handlers as well as the view.
-        unsafe {
-            let _ = self.controller.Close();
+        if !self.closed {
+            unsafe {
+                let _ = self.controller.Close();
+            }
         }
     }
 }
 
 impl Page {
-    pub fn new(controller: Controller, hwnd: HWND, id: u64) -> Result<Self> {
+    pub fn new(controller: Controller, hwnd: HWND, id: u64, monitor: bool) -> Result<Self> {
         unsafe {
             let web = controller.CoreWebView2()?;
-            let page = Self { controller, web };
+            let page = Self {
+                controller,
+                web,
+                activity: Rc::default(),
+                closed: false,
+            };
             page.controller.SetIsVisible(false)?;
             let web = &page.web;
             let settings = web.Settings()?;
@@ -94,7 +104,10 @@ impl Page {
                     "WebView2 reputation checking unavailable",
                 ));
             }
-            // No injected scripts or user-agent overrides. No native protocol launches.
+            // Web content gets no bridge, startup script or native protocol access.
+            if !monitor || page.activity.install(web).is_err() {
+                page.activity.block();
+            }
             let mut token = 0;
             web.cast::<ICoreWebView2_18>()?
                 .add_LaunchingExternalUriScheme(
@@ -106,8 +119,10 @@ impl Page {
                     })),
                     &mut token,
                 )?;
+            let guard = page.activity.clone();
             web.add_PermissionRequested(
-                &PermissionRequestedEventHandler::create(Box::new(|_, a| {
+                &PermissionRequestedEventHandler::create(Box::new(move |_, a| {
+                    guard.block();
                     if let Some(a) = a {
                         a.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?
                             .SetSavesInProfile(false)?;
@@ -117,8 +132,10 @@ impl Page {
                 })),
                 &mut token,
             )?;
+            let guard = page.activity.clone();
             web.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, a| {
+                    guard.starting();
                     if let Some(a) = a {
                         let mut p = PWSTR::null();
                         a.Uri(&mut p)?;
@@ -128,19 +145,28 @@ impl Page {
                         } else {
                             let mut nav = 0;
                             a.NavigationId(&mut nav)?;
-                            enqueue(hwnd, Event::Loading(id, nav, true));
+                            enqueue(hwnd, Event::Loading(id, nav));
                         }
                     }
                     Ok(())
                 })),
                 &mut token,
             )?;
+            let guard = page.activity.clone();
             web.add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
                     if let Some(a) = args {
                         let mut nav = 0;
                         a.NavigationId(&mut nav)?;
-                        enqueue(hwnd, Event::Loading(id, nav, false));
+                        let mut success = BOOL::default();
+                        let ok = a.IsSuccess(&mut success).is_ok() && success.as_bool();
+                        let mut code = 0;
+                        let status = a
+                            .cast::<ICoreWebView2NavigationCompletedEventArgs2>()
+                            .and_then(|args| args.HttpStatusCode(&mut code));
+                        let document_ok = ok && status.is_ok() && code == 200;
+                        guard.completed(document_ok);
+                        enqueue(hwnd, Event::Loaded(id, nav, document_ok));
                     }
                     Ok(())
                 })),
@@ -153,8 +179,15 @@ impl Page {
                 })),
                 &mut token,
             )?;
+            let guard = page.activity.clone();
             web.add_SourceChanged(
-                &SourceChangedEventHandler::create(Box::new(move |_, _| {
+                &SourceChangedEventHandler::create(Box::new(move |_, args| {
+                    let mut new_document = BOOL::default();
+                    if args.is_none_or(|a| a.IsNewDocument(&mut new_document).is_err())
+                        || !new_document.as_bool()
+                    {
+                        guard.block();
+                    }
                     enqueue(hwnd, Event::Refresh(id));
                     Ok(())
                 })),
@@ -254,6 +287,39 @@ impl Page {
             self.web.cast::<ICoreWebView2_3>()?.TrySuspend(&callback)?;
             Ok(true)
         }
+    }
+
+    pub fn can_unload(&self, expected: &str) -> bool {
+        if self.closed || !self.activity.eligible() || !navigation::allowed(expected) {
+            return false;
+        }
+        let safe = || -> Result<bool> {
+            let (url, _, back, forward) = self.metadata()?;
+            let mut visible = BOOL::default();
+            let mut audio = BOOL::default();
+            unsafe {
+                self.controller.IsVisible(&mut visible)?;
+                self.web
+                    .cast::<ICoreWebView2_8>()?
+                    .IsDocumentPlayingAudio(&mut audio)?;
+            }
+            Ok(url == expected
+                && !back
+                && !forward
+                && !visible.as_bool()
+                && !audio.as_bool()
+                && self.suspended()?
+                && self.activity.eligible())
+        };
+        safe().unwrap_or(false)
+    }
+
+    pub fn close_for_unload(&mut self, expected: &str) -> bool {
+        if !self.can_unload(expected) {
+            return false;
+        }
+        self.closed = unsafe { self.controller.Close() }.is_ok();
+        self.closed
     }
 
     pub fn suspended(&self) -> Result<bool> {

@@ -310,11 +310,19 @@ impl Canvas {
                 self.fill(b, 8., 0xfaf4ee);
             }
             let mut caption = strip.caption(k);
-            if matches!(t.state, State::Lazy | State::Suspended) {
+            if matches!(t.state, State::Lazy | State::Suspended | State::Unloaded(_)) {
                 let x = b.left + if strip.step >= 124. { 12. } else { 6. };
                 if t.state == State::Suspended {
                     self.fill(rect(x, 18., 3., 10.), 1., BRAND);
                     self.fill(rect(x + 5., 18., 3., 10.), 1., BRAND);
+                } else if matches!(t.state, State::Unloaded(_)) {
+                    self.fill(rect(x, 26., 11., 2.), 1., BRAND);
+                    self.fill(rect(x + 4.5, 16., 2., 8.), 1., BRAND);
+                    for j in 0..3 {
+                        let d = j as f32;
+                        self.fill(rect(x + 1.5 + d, 20. + d, 2., 2.), 1., BRAND);
+                        self.fill(rect(x + 7.5 - d, 20. + d, 2., 2.), 1., BRAND);
+                    }
                 } else {
                     self.fill(rect(x, 18., 10., 10.), 5., FAINT);
                     self.fill(rect(x + 2., 20., 6., 6.), 3., 0xf0e6dd);
@@ -344,7 +352,11 @@ impl Canvas {
                     BRAND,
                 );
             }
-            let color = if t.state == State::Lazy { FAINT } else { INK };
+            let color = if matches!(t.state, State::Lazy | State::Unloaded(_)) {
+                FAINT
+            } else {
+                INK
+            };
             self.text(t.caption(), caption, &self.label, color);
             if app.hover == Some(Action::Close(i)) {
                 self.fill(close, 6., HOVER);
@@ -427,7 +439,14 @@ impl Canvas {
                     BRAND,
                 );
             } else {
-                let message = selected.error.as_deref().unwrap_or("Opening page…");
+                let message = selected
+                    .error
+                    .as_deref()
+                    .unwrap_or(if selected.restoring() {
+                        "Restoring tab…"
+                    } else {
+                        "Opening page…"
+                    });
                 self.text(message, rect(5., y + 18., w - 10., 42.), &self.center, INK);
             }
         }

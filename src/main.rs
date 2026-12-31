@@ -12,6 +12,8 @@ fn main() {
 }
 
 #[cfg(windows)]
+mod activity;
+#[cfg(windows)]
 mod app;
 #[cfg(windows)]
 mod chrome;
@@ -39,3 +41,6 @@ fn main() {
         std::process::exit(1);
     }
 }
+
+#[cfg(windows)]
+mod recovery;
