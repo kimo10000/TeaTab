@@ -56,3 +56,22 @@ Both fully loaded TeaTab cases use `--load-all --mode=performance`. All original
 The separate `TeaTab-Lazy` rows represent **one loaded page and nine waiting URLs**. The workload uses the same fresh profiles, settling time and process-tree counters. The test verifies zero background document requests before selection. Compare this case only with workloads that explicitly defer documents.
 
 After sampling, the test selects the ninth tab, waits for a short test-only idle threshold and returns to the tenth. It requires the WebView2 suspension and resume confirmations, a new visibility signal and exactly one document request per selected page. The first round uses a zero warm limit and a one-second idle threshold. With `-ExerciseBudget`, even rounds use the same idle time with no count limit and an intentionally unreachable 1 MiB target. This requires a complete private working set reading. CI uses both triggers. These settings do not describe normal use. The measurement precedes suspension and cannot establish savings from suspension.
+
+## Unloading comparison
+
+The workflow measures two separate nine-document sessions before the original cases. It uses fresh profiles and the same pages, zero warm tabs and 12 seconds of idle time. The `unload` session allows eligible WebViews to close after that threshold. The `suspend` session disables unloading. Both keep tab 8 selected during the measurement.
+
+`unload.csv` records three whole-tree snapshots per phase and session. Sum `PrivateWSBytes` across all processes for each case, phase and sample, divide by 1,048,576, then average the three totals. The loaded phase begins after all nine documents signal readiness. The settled phase follows 31 seconds of additional idle time. Both phases precede restoration. Check `unload.log` and `suspend.log` to verify controller transitions. The separate test pages contain synthetic data and deliberately include pages ineligible for unloading.
+
+This short, fixed-order comparison cannot establish typical savings. Controller closure need not terminate a shared renderer. Small differences can be caused by process churn, cache state and runtime scheduling.
+
+### First Windows recovery check
+
+[Run 53018113855](https://github.com/kimo10000/TeaTab/actions/runs/53018113855) exercised the original nine local pages on Windows build 26100 with WebView2 158.0.4370.61. The private working set means below include the host and every observed descendant. The subsequent change made the activity guard stricter and replaced fetch-based readiness signals with image requests.
+
+| Nine tabs | Initially loaded | After settling |
+|---|---:|---:|
+| Eight suspended | 176.03 MiB | 140.11 MiB |
+| Three unloaded and five suspended | 169.53 MiB | 121.96 MiB |
+
+The two starting values differed by 6.50 MiB. The 18.15 MiB difference after settling cannot be attributed solely to unloading. The active tab stayed open in both cases. The restored page reported 735 CSS pixels, and an injected HTTP 503 recovered after a user-initiated retry.

@@ -61,7 +61,23 @@ The Windows workflow tests both triggers. Round one allows no warm tabs. Round t
 
 ### Further checks on Windows 10 and 11
 
-1. Start with `--warm-tabs=0 --idle-seconds=3`. Type a second URL and press Ctrl+Shift+Enter. Check the hollow circle and unchanged foreground page. Select the new tab and wait for pause bars on the first.
+1. Start with `--warm-tabs=0 --idle-seconds=3 --unload-seconds=0`. Type a second URL and press Ctrl+Shift+Enter. Check the hollow circle and unchanged foreground page. Select the new tab and wait for pause bars on the first.
 2. Press Ctrl+Shift+K once and hold the keys. Verify one underline, switch away and confirm protection persists. Toggle it off. Check that an audibly playing page stays awake.
-3. Try `--mode=performance`, `--mode=eco` and a custom soft target. Verify that no document is unloaded, even if the budget is unreachable.
+3. Try `--mode=performance`, `--mode=eco` and a custom soft target. Verify that pressure alone cannot bypass the unloading deadline or protection.
 4. On a page with a text field, verify the draft survives suspension. Check silent video, live calls and uploads separately. Do not rely on automatic protection for those activities.
+
+## Automatic unloading and restoration
+
+The Windows workflow starts two separate nine-page sessions with identical local content. Both use a 12-second idle threshold and zero warm pages. One disables unloading and the other checks eligibility after 12 seconds. The regular suspension, navigation and memory workloads still run.
+
+| Action | Observable result |
+|---|---|
+| Leave tab 8 selected | Eight other views suspend. With unloading enabled, only 1, 5 and 9 close their controllers. |
+| Leave a draft, muted video, POST, replaced history entry and closed shadow editor | Tabs 2, 3, 4, 6 and 7 stay in memory. The draft survives. No upload repeats. |
+| Close unloaded tab 1 and select the last tab | No request for tab 1. Tab 9 makes exactly one new request and reports a scroll position of 735 CSS pixels. |
+| Return HTTP 503 while recreating tab 5 | The address remains. Restore service and click Reload. The third request succeeds. |
+| Disable unloading | The same eight tabs suspend. None closes its controller automatically. |
+
+A four-tab run disables the count trigger. A two-second age threshold must release the plain document while fetch and session storage keep two other pages intact. The restored document must suspend again without unloading a second time during cooldown.
+
+On a Windows 10 or 11 desktop also check resizing and scaling between unload and restore, offline recovery, Ctrl+Shift+K, real calls, media, uploads, streaming responses, authenticated pages and tabs that change during the eligibility check. A local fixture cannot establish behavior on other websites.

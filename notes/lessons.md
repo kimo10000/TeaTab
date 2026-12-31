@@ -14,3 +14,11 @@
 - Holding the protection shortcut can send repeated key-down events in both the native field and the page. Check the previous key state in both paths.
 - Removing a background tab leaves the foreground title unchanged. Require a close confirmation alongside the absence of a document request.
 - A simulated PID replacement between enumeration and inspection passed the parent age check. Reject the sample if a process started after the snapshot began or enumeration ended unexpectedly.
+
+## 2026-12-31 · [[research|Tab recovery]]
+
+- The same tab can own multiple controllers with overlapping navigation IDs. Give each controller a fresh identity and reject old tickets after selection, closure or timeout.
+- A page can replace its URL without adding a history entry. Verify source changes separately and keep such pages in memory.
+- A closed shadow root is invisible to the ordinary DOM property. Count matching controls through the engine and exercise a closed shadow editor in the desktop fixture.
+- A response can finish with HTTP 503. Verify the document status before applying a saved scroll position. Keep a retry address after failure.
+- The first recovery run also logged an unrelated COM error for an injected HTTP 503. Keep a failed document restore distinct from a failed controller operation.

@@ -4,7 +4,7 @@
 
 TeaTab is a Rust browser prototype for Windows 10 and 11 x64. The tab strip and toolbar use Win32, Direct2D and DirectWrite. A new tab opens without starting a web engine. The first site starts Microsoft Edge WebView2 Evergreen. All tabs in the window share its environment.
 
-**Milestone 2 development build.** Background pages can wait to load or sleep in place. This unsigned build has no session recovery, private windows or tab unloading. Closing the last tab exits TeaTab and can lose unsaved work.
+**Milestone 2 development build.** Background pages can wait to load, sleep in place or release their WebView. This unsigned build has no crash recovery or private windows. Closing the last tab exits TeaTab and can lose unsaved work.
 
 ## Run
 
@@ -18,7 +18,7 @@ Open the [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflow
 | Enter a website or Google search | Enter in the address bar |
 | Cancel an address edit | Esc |
 | Queue an address or search in a background tab | Ctrl+Shift+Enter in the address bar |
-| Toggle protection from suspension for the active tab | Ctrl+Shift+K |
+| Protect the active tab from suspension and unloading, or remove protection | Ctrl+Shift+K |
 | Open or close tab | Ctrl+T or Ctrl+W |
 | Select next or previous tab | Ctrl+Tab or Ctrl+Shift+Tab |
 | Select tab 1 through 8 or the last tab | Ctrl+1 through Ctrl+8 or Ctrl+9 |
@@ -29,21 +29,30 @@ Click the plus to open a tab. Click its close button or middle-click the tab to 
 
 ## Background tabs
 
-When you launch TeaTab with several HTTP or HTTPS URLs, only the last one loads. Select a waiting tab to start its first request. A hollow circle marks a waiting tab, two bars mark a suspended one and an underline marks a protected tab. Selecting a suspended tab resumes the same page.
+When you launch TeaTab with several HTTP or HTTPS URLs, only the last one loads. Select a waiting tab to start its first request. A hollow circle marks a waiting tab, two bars mark a suspended one and an underline marks a protected tab. Selecting a suspended tab resumes the same page. A down arrow over a line marks an unloaded tab. Selecting it opens a fresh copy of the page.
 
 | Launch option | Effect |
 |---|---|
-| `--mode=balanced` (default) | Keep six eligible background pages warm. Consider older pages after five minutes. |
-| `--mode=eco` | Keep one warm. Consider older pages after 30 seconds. |
-| `--mode=performance` | Disable count-based suspension unless a custom limit is supplied. |
+| `--mode=balanced` (default) | Keep six eligible pages warm. Suspend excess pages after five minutes. Check for unloading after 30 minutes hidden. |
+| `--mode=eco` | Keep one warm. Suspend excess pages after 30 seconds. Check for unloading after five minutes hidden. |
+| `--mode=performance` | Disable count-based suspension and automatic unloading unless overridden. |
 | `--warm-tabs=2` | Override the warm count. Zero is valid. |
 | `--idle-seconds=60` | Override the minimum time hidden. The minimum is one second. |
 | `--budget-mib=1024` | Set a soft private working set target for the process tree. This can trigger suspension below the warm count. |
+| `--unload-seconds=600` | Check after ten minutes hidden, even below the warm count. Set to `0` to disable unloading. |
 | `--load-all` | Request every startup URL immediately. |
 
 Settings apply to this launch. A two-second timer considers one least recently used background page at a time. A budget stops triggering new requests once usage falls to 90% of the target. If only commit is available, the budget is inactive. The toolbar always shows the actual reading when available.
 
-TeaTab skips loading, protected and audible pages. It cannot reliably identify silent video, uploads, live calls or unsaved edits. Protect important tabs before leaving them. A sleeping page can pause timers and network activity. TeaTab keeps the WebView and never discards the page to reach a target.
+### When a tab unloads
+
+The timeout starts when a tab moves into the background. At the deadline, a warm tab must first suspend successfully, even if its normal suspension delay is longer. On a later timer tick TeaTab checks the oldest eligible suspended tab. It keeps the tab if a check fails. The RAM budget alone cannot bypass the deadline or the checks.
+
+Only a successfully loaded, single-document HTTP or HTTPS page with no back or forward history can unload. TeaTab skips pages with signs of interaction, forms, media, frames, tab storage, capture, downloads or dynamic network requests. A busy site may stay in memory indefinitely. Use **Ctrl+Shift+K** before leaving important pages. The underline confirms protection. Suspension alone can pause timers and network work, and custom applications can hold state the browser cannot detect.
+
+TeaTab retains the title, address and page scroll coordinates in memory. Selecting an unloaded tab makes a new GET request. TeaTab attempts to restore the top-level scroll position after a successful return to the same address. A redirect follows the new page without applying the old scroll. A failed request keeps the address available for **Reload**. A restored tab has at least two minutes of protection from another unload.
+
+The site can change, require a login or be unavailable offline. Nested scrolling, form data, JavaScript state, document changes, media position and per-tab storage cannot be recreated. Closing an unloaded tab sends no request. Nothing is restored across application restarts.
 
 ## Build from source
 
