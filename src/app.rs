@@ -660,25 +660,24 @@ impl App {
             }
             Back | Forward | Reload | Stop => {
                 if let Some(p) = &tab.page {
-                    // End an address edit before following history. Otherwise
-                    // refresh preserves the old text after the page changes.
-                    if unsafe { GetFocus() } == self.edit {
-                        unsafe {
-                            let _ = SetFocus(Some(self.hwnd));
-                        }
-                        p.focus();
-                    }
                     let result = unsafe {
                         match cmd {
                             Back if tab.back => p.web.GoBack(),
                             Forward if tab.forward => p.web.GoForward(),
                             Reload => p.web.Reload(),
                             Stop => p.web.Stop(),
-                            _ => Ok(()),
+                            _ => return Ok(()),
                         }
                     };
                     if let Err(error) = result {
                         Self::report(self.hwnd, error);
+                    } else if unsafe { GetFocus() } == self.edit {
+                        // Only an accepted command ends the edit. Queued source
+                        // changes can then update the address after navigation.
+                        unsafe {
+                            let _ = SetFocus(Some(self.hwnd));
+                        }
+                        p.focus();
                     }
                 } else if cmd == Reload && tab.error.is_some() {
                     self.go(tab.url.clone())?;

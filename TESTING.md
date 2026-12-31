@@ -9,6 +9,7 @@ Use the same PC and network for TeaTab and Edge. Record the Windows version, run
 3. Open nine more tabs with Ctrl+T, load a different page in each, cycle in both directions and close a middle tab. Check selection, address, focus and title after each action.
 4. Resize, minimize, restore and move across displays at different scaling settings. Verify that the toolbar stays visible and the page is clipped below it.
 5. Close the last tab. Verify in Task Manager that TeaTab and its child processes disappear. Leave WebView2 processes belonging to other applications alone.
+6. In a fresh window, open one page. Press Ctrl+L and type a draft. Press Alt+Left and Alt+Right with no history. The draft should remain. After visiting a second page, focus the address field and use Alt+Left. Check that the first URL and page appear together.
 
 ## Google sign-in
 
