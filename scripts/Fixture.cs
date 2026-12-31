@@ -169,6 +169,14 @@ public sealed class TeaFixture : IDisposable
             throw new Exception("Could not send native mouse events");
     }
 
+    public static void OpenOptions(IntPtr h) {
+        var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            if (!GetClientRect(h, out Rect r)) throw new Exception("No client area");
+            Click(h, r.right * 96.0 / GetDpiForWindow(h) - 60, 69);
+        } finally { SetThreadDpiAwarenessContext(old); }
+    }
+
     public static void Tab(IntPtr h, int index, int count, bool close, int active) {
         var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try {

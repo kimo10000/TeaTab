@@ -225,7 +225,7 @@ function Invoke-Case([string]$Browser, [int]$Round, [int]$Pages) {
                     $start.ArgumentList = @('--mode=performance','--budget-mib=1','--idle-seconds=1') + $urls
                 } else {
                     Write-Host 'Suspension trigger: zero warm tabs, no memory limit'
-                    $start.ArgumentList = @('--warm-tabs=0','--idle-seconds=1') + $urls
+                    $start.ArgumentList = @('--warm-tabs=0','--idle-seconds=1','--budget-mib=off') + $urls
                 }
             } elseif ($Pages) {
                 $start.ArgumentList = @('--load-all','--mode=performance') + $urls
@@ -344,6 +344,8 @@ function Save-Window($Process,[string]$Path) {
     deferred = 'TeaTab-Lazy has 1 loaded page and 9 deferred URLs. It is separate from the fully loaded comparison.'
     exerciseBudgetOnEvenRounds = [bool]$ExerciseBudget
 } | ConvertTo-Json | Set-Content "$dir\environment.json"
+. "$PSScriptRoot/Policy.ps1"
+Invoke-PolicyCheck
 . "$PSScriptRoot/Unload.ps1"
 Invoke-UnloadCheck $false
 Invoke-UnloadCheck $true
