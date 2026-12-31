@@ -196,7 +196,17 @@ impl Canvas {
             let wic: IWICImagingFactory =
                 CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
             let bitmap = wic.CreateBitmapFromHICON(icon(128)?)?;
-            let logo = target.CreateBitmapFromWicBitmap(&bitmap, None)?;
+            // HICON may be straight-alpha BGRA. Direct2D needs premultiplied pixels.
+            let pixels = wic.CreateFormatConverter()?;
+            pixels.Initialize(
+                &bitmap,
+                &GUID_WICPixelFormat32bppPBGRA,
+                WICBitmapDitherTypeNone,
+                None,
+                0.,
+                WICBitmapPaletteTypeCustom,
+            )?;
+            let logo = target.CreateBitmapFromWicBitmap(&pixels, None)?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let format = |family, size, bold, center| -> Result<IDWriteTextFormat> {
                 let weight = if bold {

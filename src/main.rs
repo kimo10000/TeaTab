@@ -22,6 +22,10 @@ mod memory;
 fn main() {
     use windows::{Win32::UI::WindowsAndMessaging::*, core::*};
     if let Err(e) = app::run() {
+        if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+            eprintln!("TeaTab error: {e:?}");
+            std::process::exit(1);
+        }
         unsafe {
             MessageBoxW(
                 None,

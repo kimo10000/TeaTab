@@ -92,7 +92,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
     let (x, y) = (lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32);
     unsafe {
         match msg {
-            WM_DESTROY => PostQuitMessage(0),
+            WM_DESTROY => enqueue(hwnd, Event::Quit),
             WM_CLOSE => enqueue(hwnd, Event::Quit),
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => {
@@ -327,7 +327,9 @@ impl App {
             if self.dirty && !unsafe { IsIconic(self.hwnd) }.as_bool() {
                 self.dirty = false;
                 if self.canvas.is_none() {
-                    self.canvas = Some(Canvas::new(self)?);
+                    self.canvas = Some(Canvas::new(self).map_err(|e| {
+                        Error::new(e.code(), format!("Creating Direct2D toolbar: {e}"))
+                    })?);
                 }
                 if let Some(canvas) = &self.canvas
                     && let Err(e) = canvas.draw(self)
@@ -531,6 +533,9 @@ impl App {
     }
 
     fn failed(tab: &mut Tab, e: Error) {
+        if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+            eprintln!("Failed to start page: {e:?}");
+        }
         tab.opening = false;
         tab.loading = false;
         tab.error = Some(format!(
