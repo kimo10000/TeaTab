@@ -1,6 +1,6 @@
 # TeaTab
 
-This is the long-term specification. Work on **Milestone 1 only**. The following decisions supersede the original roadmap below.
+This is the long-term specification. Milestone 1 passed owner review. Work on **Milestone 2 only**. The following decisions supersede the original roadmap below.
 
 - Prioritize security and user data, website compatibility, responsiveness, memory and then features.
 - Target Windows 10 and 11 with WebView2 Evergreen. Use `webview2-com` and `windows` directly. Draw native controls with Win32 and Direct2D. Use separate popup windows for overlays. No Wry, egui or UI WebViews.
