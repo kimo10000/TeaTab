@@ -77,3 +77,4 @@
 - A benchmark interval can lose a process or lack a GPU counter. Preserve the unavailable value and report interval coverage.
 - The Windows runner rejected a valid signed setup after verifying its hash and certificate. Inno pads its version strings to fixed widths. Accept trailing ASCII spaces only and continue rejecting extra characters, embedded NULs and a different version.
 - A forced runtime failure did not confirm restoration from a file callback. Verify the installed application after the copy phase, restore immediately on failure and check both the exit code and the restored hash.
+- The first reopened Brave trial failed the page count check. Prime all reopened profiles with a blank launch, select new-tab startup and retain the strict one-request and one-completion checks. Record the separate counts if a trial fails.

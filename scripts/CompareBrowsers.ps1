@@ -210,7 +210,7 @@ function Invoke-ComparisonTrial([string]$case,[string]$state) {
             for ($i=1;$i -le $pages;$i++) {
                 $target=[int]($i -gt ($pages-$loaded))
                 if ($server.Count("done/$i") -ne $target -or $server.Count("page/$i") -ne $target -or $server.Count("error/$i")) {
-                    throw "$trial unexpected document count or error on page $i"
+                    throw "$trial page $i expected $target, requests $($server.Count("page/$i")), completed $($server.Count("done/$i")), errors $($server.Count("error/$i"))"
                 }
             }
             if ($case -eq 'churn') {
@@ -269,12 +269,19 @@ function Invoke-ComparisonTrial([string]$case,[string]$state) {
 function Invoke-ComparisonSet([string]$Scenario,[int]$Pages) {
     $folder=Join-Path ([IO.Path]::GetTempPath()) ('teatab-comparison-'+[guid]::NewGuid().ToString('N'))
     $null=New-Item -ItemType Directory -Path $folder
+    if ($browser -in 'Chrome','Brave','Edge') {
+        # In a new, isolated profile, select new-tab startup rather than
+        # restoring the last session in addition to command-line documents.
+        $null=New-Item -ItemType Directory -Path "$folder/Default"
+        '{"session":{"restore_on_startup":5}}' | Set-Content "$folder/Default/Preferences" -Encoding ascii
+    }
     if ($browser -eq 'Firefox') {
         # Local to this disposable profile. Avoid first-use pages and the
         # multi-tab close prompt, preserving Firefox security defaults.
         @(
             'user_pref("browser.shell.checkDefaultBrowser", false);'
             'user_pref("browser.tabs.warnOnClose", false);'
+            'user_pref("browser.startup.page", 0);'
             'user_pref("browser.aboutwelcome.enabled", false);'
             'user_pref("startup.homepage_welcome_url", "");'
             'user_pref("startup.homepage_welcome_url.additional", "");'
@@ -287,7 +294,12 @@ function Invoke-ComparisonSet([string]$Scenario,[int]$Pages) {
             Invoke-ComparisonTrial session reopened
         } else {
             Invoke-ComparisonTrial $Scenario fresh
-            if ($Scenario -eq 'loaded' -and $Pages -eq 1) {Invoke-ComparisonTrial $Scenario reopened}
+            if ($Scenario -eq 'loaded' -and $Pages -eq 0) {
+                # Warm the browser with a blank window only. This leaves no
+                # previous workload document for the browser to reopen.
+                $Pages=1
+                Invoke-ComparisonTrial $Scenario reopened
+            }
         }
     } finally {
         $server.Dispose()
@@ -359,11 +371,11 @@ if ($SelfTest) {
 }
 if (!$IsWindows) {throw 'Requires a Windows desktop'}
 $browsers=[ordered]@{
+    Brave=Find-Browser $Brave 'BraveSoftware/Brave-Browser/Application/brave.exe'
+    Firefox=Find-Browser $Firefox 'Mozilla Firefox/firefox.exe'
     TeaTab=(Resolve-Path -LiteralPath $TeaTab).Path
     Chrome=Find-Browser $Chrome 'Google/Chrome/Application/chrome.exe'
     Edge=Find-Browser $Edge 'Microsoft/Edge/Application/msedge.exe'
-    Brave=Find-Browser $Brave 'BraveSoftware/Brave-Browser/Application/brave.exe'
-    Firefox=Find-Browser $Firefox 'Mozilla Firefox/firefox.exe'
 }
 $versions=[ordered]@{}
 foreach ($name in @($browsers.Keys)) {
