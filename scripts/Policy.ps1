@@ -89,3 +89,32 @@ function Invoke-PolicyCheck {
         }
     } finally { $server.Dispose() }
 }
+
+function Invoke-DeadlineCheck {
+    $server = [TeaFixture]::new()
+    $origin = "http://127.0.0.1:$($server.Port)"
+    try {
+        $launch = @('--load-all','--mode=custom','--budget-mib=off','--idle-seconds=1',
+            '--unload-seconds=15',"$origin/case/1","$origin/case/8")
+        Invoke-TestWindow 'deadline' $launch {
+            param($driver,$proc,$window)
+            Wait-Title $proc 8
+            Wait-Condition {$server.Visits('/ready/1') -eq 1 -and $server.Visits('/ready/8') -eq 1} 'deadline documents'
+            Select-MemoryOption $driver 'w0'
+            Wait-Condition {$driver.Trace.Contains('warm 0 idle 1 unload 15') -and $driver.Trace.Contains('Tab 1 suspended')} 'changed warm limit' 8
+            Select-MemoryOption $driver 'p'
+            Wait-Condition {$driver.Trace.Contains('Mode Performance budget Off')} 'pause automatic unloading'
+            Start-Sleep -Seconds 18
+            if ($driver.Trace.Contains('unloaded')) {throw 'An old deadline survived Performance mode'}
+            Select-MemoryOption $driver 'c'
+            Wait-Condition {$driver.Trace.Contains('Tab 1 unloaded')} 'deadline from original hide time' 10
+            [TeaFixture]::Tab($window,0,2,$false,1)
+            Wait-Title $proc 1
+            Wait-Condition {$server.Visits('/case/1') -eq 2 -and $driver.Trace.Contains('Tab 1 restored')} 'restored once after mode change'
+            Select-MemoryOption $driver 's5'
+            Select-MemoryOption $driver 'uo'
+            Wait-Condition {$driver.Trace.Contains('warm 0 idle 300 unload 0')} 'suspension delay and disabling unload'
+            Write-Host 'Warm count, suspension delay, live unload cancellation and rescheduled restore passed'
+        }
+    } finally { $server.Dispose() }
+}

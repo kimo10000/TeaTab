@@ -159,7 +159,11 @@ pub fn show(app: &App, current: Policy, custom: Policy) -> Result<Option<Choice>
         &format!("&Warm tabs\t{}", warm(current.warm_limit)),
         [0, 1, 2, 4, 6, 10, usize::MAX].into_iter().map(|value| {
             (
-                warm(value),
+                if value == 0 {
+                    "&0".to_owned()
+                } else {
+                    warm(value)
+                },
                 Policy {
                     warm_limit: value,
                     ..current
@@ -174,7 +178,11 @@ pub fn show(app: &App, current: Policy, custom: Policy) -> Result<Option<Choice>
         [30, 60, 300, 600, 1800].into_iter().map(|value| {
             let idle = Duration::from_secs(value);
             (
-                interval(value),
+                if value == 300 {
+                    "&5 min".to_owned()
+                } else {
+                    interval(value)
+                },
                 Policy { idle, ..current },
                 current.idle == idle,
             )
@@ -189,7 +197,11 @@ pub fn show(app: &App, current: Policy, custom: Policy) -> Result<Option<Choice>
         [0, 300, 900, 1800, 3600, 7200].into_iter().map(|value| {
             let unload = (value != 0).then(|| Duration::from_secs(value));
             (
-                interval(value),
+                if value == 0 {
+                    "&Off".to_owned()
+                } else {
+                    interval(value)
+                },
                 Policy { unload, ..current },
                 current.unload == unload,
             )

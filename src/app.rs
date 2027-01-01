@@ -937,12 +937,15 @@ impl App {
     fn trace_policy(&self) {
         if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
             eprintln!(
-                "Mode {:?} budget {:?} target {:?} resident {:?} pressure {}",
+                "Mode {:?} budget {:?} target {:?} resident {:?} pressure {} warm {} idle {} unload {}",
                 self.policy.mode,
                 self.policy.budget,
                 self.policy.target,
                 self.resident,
-                self.policy.pressure
+                self.policy.pressure,
+                self.policy.warm_limit,
+                self.policy.idle.as_secs(),
+                self.policy.unload.unwrap_or_default().as_secs()
             );
         }
     }
