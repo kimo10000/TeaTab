@@ -1,7 +1,7 @@
 [Setup]
 AppId=TeaTab.Browser
 AppName=TeaTab
-AppVersion=0.3.0
+AppVersion={#TeaTabVersion}
 AppPublisher=TeaTab
 DefaultDirName={localappdata}\Programs\TeaTab
 PrivilegesRequired=lowest
