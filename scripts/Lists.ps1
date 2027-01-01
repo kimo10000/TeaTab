@@ -5,12 +5,24 @@ function Wait-ListOperation($Driver,[int]$Count,[string]$Name) {
     } $Name 150
 }
 
+function Submit-FilterFile($Driver,$Window,[string]$Path) {
+    # The shell picker receives the literal edit text. Use the filesystem's
+    # native absolute path and require a launch event for this specific import.
+    $file=Get-Item -LiteralPath $Path -ErrorAction Stop
+    if ($file.PSIsContainer -or !$file.Exists) {
+        throw 'Filter test needs a native absolute path to the input file'
+    }
+    $before=([regex]::Matches($Driver.Trace,'lists loading')).Count
+    Wait-Condition {$Driver.Dialog($Window,'Import filter list',-1,$file.FullName,1)} 'filter list file picker' 8
+    Wait-Condition {([regex]::Matches($Driver.Trace,'lists loading')).Count -gt $before} 'accepting the file in the Windows picker' 12
+}
+
 function Invoke-ListCheck {
     $server=[TeaFixture]::new()
     $url="http://127.0.0.1:$($server.Port)/lists"
     $shared=Join-Path ([IO.Path]::GetTempPath()) ("TeaTab-lists-"+[guid]::NewGuid().ToString('N'))
     $null=New-Item -ItemType Directory -Path $shared
-    $local="$shared/Personal rules.txt"
+    $local=Join-Path $shared 'Personal rules.txt'
     $cache="$shared/filter-lists.json"
     @('/teatab-sponsored.js^$script,third-party','##.teatab-promo') | Set-Content $local
     $clean=$false
@@ -18,7 +30,7 @@ function Invoke-ListCheck {
         Invoke-TestWindow 'list-import' @() {
             param($driver,$proc,$window)
             Select-Tool $driver 'fli'
-            Wait-Condition {$driver.Dialog($window,'Import filter list',-1,$local,1)} 'filter list file picker' 8
+            Submit-FilterFile $driver $window $local
             Wait-ListOperation $driver 1 'compiling a local list'
             Select-Tool $driver 'fh'
             Wait-Condition {$driver.Trace.Contains('cosmetic setting changed')} 'cosmetic setting'
@@ -38,7 +50,7 @@ function Invoke-ListCheck {
             } else { Select-Tool $driver 'fli' }
             $saved=(Get-FileHash $cache).Hash
             '<html>wrong format</html>' | Set-Content $local
-            Wait-Condition {$driver.Dialog($window,'Import filter list',-1,$local,1)} 'invalid file picker'
+            Submit-FilterFile $driver $window $local
             Wait-Condition {$driver.Trace.Contains('lists failed')} 'invalid import safely refused'
             if ((Get-FileHash $cache).Hash -ne $saved) {throw 'Bad file replaced the working rules'}
         } -SharedProfile $shared

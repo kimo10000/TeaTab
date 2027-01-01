@@ -55,3 +55,4 @@
 - A long comment-only response passed a line-count check. Verify source metadata and count parseable rules before replacing a working subscription.
 - A large synthetic list crowded out an imported selector. Prioritize custom rules and reserve capacity for site-specific selectors.
 - Replaying two small tab sequences produced opposite winners. Keep a loss case in the suite and preserve live LRU until a representative comparison supports a change.
+- The first installed list test timed out before the worker started. Pass the native full path to Windows file dialogs and check for a new worker event before waiting for compilation.
