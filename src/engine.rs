@@ -15,14 +15,18 @@ use windows::{
 pub type Environment = ICoreWebView2Environment;
 pub type Controller = ICoreWebView2Controller;
 
-pub fn start(hwnd: HWND) -> Result<()> {
-    let profile = std::env::var_os("TEATAB_PROFILE_DIR")
+pub fn profile() -> Result<PathBuf> {
+    std::env::var_os("TEATAB_PROFILE_DIR")
         .map(PathBuf::from)
         .or_else(|| {
             std::env::var_os("LOCALAPPDATA")
                 .map(|p| PathBuf::from(p).join("TeaTab").join("Profile"))
         })
-        .ok_or_else(|| Error::new(E_FAIL, "Missing LocalAppData"))?;
+        .ok_or_else(|| Error::new(E_FAIL, "Missing LocalAppData"))
+}
+
+pub fn start(hwnd: HWND) -> Result<()> {
+    let profile = profile()?;
     std::fs::create_dir_all(&profile)?;
     let callback =
         CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |status, env| {

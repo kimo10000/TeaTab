@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(any(windows, test))]
+mod bookmarks;
+#[cfg(any(windows, test))]
 mod budget;
 #[cfg(any(windows, test))]
 mod lifecycle;

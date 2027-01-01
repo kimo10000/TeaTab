@@ -12,6 +12,10 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('bookmarks.rs','!navigation::allowed(raw)', 'false', 'bookmarks::tests::bookmark_storage_rejects_unsafe_and_partial_records'),
+        @('bookmarks.rs','lock.try_lock()?;', 'let _ = lock;', 'bookmarks::tests::another_writer_cannot_be_overwritten_while_it_holds_the_lock'),
+        @('bookmarks.rs','displayed.iter()', 'read(profile)?.iter()', 'bookmarks::tests::stale_star_never_reverses_another_windows_edit'),
+        @('bookmarks.rs','items.remove(i);', 'let _ = i;', 'bookmarks::tests::save_reopen_and_remove_only_the_selected_link'),
         @('budget.rs','(total / 8).min(available / 4)','total / 8','budget::tests::automatic_budget_tracks_total_and_available_memory_in_steps'),
         @('lifecycle.rs','self.budget.target(physical)','self.budget.target(None)','lifecycle::tests::automatic_pressure_requires_both_readings_and_never_shortens_deadlines'),
         @('lifecycle.rs','State::Waking(now + Duration::from_secs(10))','*self','lifecycle::tests::unavailable_resume_invalidates_the_pending_ticket_before_retry'),

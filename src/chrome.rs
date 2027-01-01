@@ -113,6 +113,9 @@ impl Layout {
     fn memory(&self) -> Rect {
         rect(self.width - 135., 54., 124., 31.)
     }
+    pub fn star(&self) -> Rect {
+        rect(self.address().right - 34., 54., 30., 30.)
+    }
     fn address(&self) -> Rect {
         rect(120., 51., self.width - 266., 37.)
     }
@@ -163,6 +166,9 @@ impl Layout {
             if enabled && contains(rect, x, y) {
                 return Some(cmd);
             }
+        }
+        if contains(self.star(), x, y) {
+            return Some(Action::Bookmarks);
         }
         if contains(self.memory(), x, y) {
             return Some(Action::Options);
@@ -392,6 +398,17 @@ impl Canvas {
             WHITE,
         );
         self.text("\u{e721}", rect(123., 52., 30., 35.), &self.glyph, FAINT);
+        let star = l.star();
+        if app.hover == Some(Action::Bookmarks) {
+            self.fill(star, 8., HOVER);
+        }
+        let saved = app.bookmarks.iter().any(|b| b.url == selected.url);
+        self.text(
+            if saved { "\u{e735}" } else { "\u{e734}" },
+            star,
+            &self.glyph,
+            if saved { BRAND } else { FAINT },
+        );
         let chip = l.memory();
         self.fill(
             chip,
@@ -474,6 +491,26 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bookmark_target_stays_between_the_editor_and_ram_button() {
+        for width in [540., 984., 1920.] {
+            for scale in [1., 1.25, 1.5, 2.] {
+                let layout = Layout {
+                    width,
+                    height: 600.,
+                    scale,
+                    size: D2D_SIZE_U::default(),
+                };
+                let star = layout.star();
+                assert!(star.left - 159. > 170.);
+                assert!(star.right < layout.memory().left);
+                assert!(contains(star, width - 165., 69.));
+                assert!(star.left > layout.address().left);
+                assert!(star.right < layout.address().right);
+            }
+        }
+    }
+
     #[test]
     fn ten_tabs_have_room_for_numbered_titles() {
         let strip = Strip::new(976., 10, 9);

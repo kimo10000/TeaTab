@@ -1,9 +1,10 @@
 use crate::{
+    bookmarks::{self, Bookmark},
     chrome::{Canvas, Layout},
     engine::{self, Controller, Environment, Page},
     lifecycle::{Mode, Policy, Position, State},
     memory,
-    menu::{self, Choice},
+    menu::{self, BookmarkChoice, Choice},
     navigation,
     recovery::{Probe, Step, Task},
     sites::Sites,
@@ -44,6 +45,8 @@ pub enum Action {
     Submit,
     Queue,
     Options,
+    Bookmarks,
+    ToggleBookmark,
     Protect,
     Escape,
     SelectAll,
@@ -52,7 +55,10 @@ pub enum Action {
 impl Action {
     pub fn accepts_key(self, flags: i32) -> bool {
         // Bit 30 is the previous key state in both Win32 and WebView2.
-        !matches!(self, Self::Protect | Self::Queue | Self::Options) || flags & (1 << 30) == 0
+        !matches!(
+            self,
+            Self::Protect | Self::Queue | Self::Options | Self::ToggleBookmark | Self::Bookmarks
+        ) || flags & (1 << 30) == 0
     }
 }
 
@@ -98,6 +104,8 @@ pub fn shortcut(key: u32) -> Option<Action> {
     use Action::*;
     match (ctrl, alt, key) {
         (true, false, 0x54) if !shift => Some(New),
+        (true, false, 0x44) if !shift => Some(ToggleBookmark),
+        (true, false, 0x4f) if shift => Some(Bookmarks),
         (true, false, 0x4d) if shift => Some(Options),
         (true, false, 0x4b) if shift => Some(Protect),
         (true, false, 0x57) => Some(CloseActive),
@@ -446,6 +454,7 @@ pub struct App {
     pub layout: Layout,
     canvas: Option<Canvas>,
     pub tabs: Vec<Tab>,
+    pub bookmarks: Vec<Bookmark>,
     pub active: usize,
     next_id: u64,
     policy: Policy,
@@ -557,6 +566,12 @@ fn run_window() -> Result<()> {
             layout: Layout::new(hwnd)?,
             canvas: None,
             tabs: Vec::new(),
+            // A corrupt bookmark file must never prevent a browser launch.
+            // Opening the menu rereads the file and reports errors before edits.
+            bookmarks: engine::profile()
+                .ok()
+                .and_then(|path| bookmarks::read(&path).ok())
+                .unwrap_or_default(),
             active: 0,
             next_id: 1,
             policy,
@@ -717,7 +732,7 @@ impl App {
                 self.edit,
                 l.px(154.),
                 l.px(59.),
-                l.px(l.width - 316.),
+                l.px(l.star().left - 159.),
                 l.px(22.),
                 true,
             )?;
@@ -902,6 +917,68 @@ impl App {
         }
     }
 
+    fn current_bookmark(&self) -> Option<Bookmark> {
+        let tab = &self.tabs[self.active];
+        if tab.loading || tab.error.is_some() {
+            return None;
+        }
+        // Use the committed document, never an address field draft or a
+        // navigation that has not reached the host's displayed URL yet.
+        let (url, title, _, _) = tab.page.as_ref()?.metadata().ok()?;
+        if url != tab.url {
+            return None;
+        }
+        Bookmark::new(&url, &title)
+    }
+
+    fn bookmark_action(&mut self, toggle: bool) -> Result<()> {
+        let profile = engine::profile()?;
+        let current = self.current_bookmark();
+        let id = self.tabs[self.active].id;
+        self.dirty = true;
+        if toggle && let Some(item) = &current {
+            let (entries, saved) = bookmarks::toggle(&profile, item, &self.bookmarks)?;
+            self.bookmarks = entries;
+            trace_state(
+                id,
+                if saved {
+                    "bookmark saved"
+                } else {
+                    "bookmark removed"
+                },
+            );
+            return Ok(());
+        }
+        self.bookmarks = bookmarks::read(&profile)?;
+        let saved = current
+            .as_ref()
+            .and_then(|page| self.bookmarks.iter().position(|b| b.url == page.url));
+        let choice = menu::bookmarks(self, current.as_ref(), saved)?;
+        match choice {
+            Some(BookmarkChoice::Save) => {
+                // The native menu runs a nested message loop. A redirect
+                // may already have replaced the document beneath it.
+                if let Some(item) = current
+                    && self
+                        .current_bookmark()
+                        .is_some_and(|live| live.url == item.url)
+                {
+                    self.bookmarks = bookmarks::set(&profile, &item, true)?;
+                    trace_state(id, "bookmark saved");
+                }
+            }
+            Some(BookmarkChoice::Remove(index)) => {
+                self.bookmarks = bookmarks::set(&profile, &self.bookmarks[index], false)?;
+                trace_state(id, "bookmark removed");
+            }
+            Some(BookmarkChoice::Open(index)) => {
+                self.new_tab(Some(self.bookmarks[index].url.clone()))?;
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
     fn options(&mut self) -> Result<()> {
         match menu::show(self, self.policy, self.custom)? {
             None => return Ok(()),
@@ -963,6 +1040,24 @@ impl App {
             Next => self.select((i + 1) % n)?,
             Prev => self.select((i + n - 1) % n)?,
             Address | SelectAll => self.address(),
+            Bookmarks | ToggleBookmark => {
+                if self.bookmark_action(cmd == ToggleBookmark).is_err() {
+                    if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+                        trace_state(self.tabs[self.active].id, "bookmark unavailable");
+                    } else {
+                        unsafe {
+                            MessageBoxW(
+                                Some(self.hwnd),
+                                w!(
+                                    "TeaTab could not read or update your bookmarks. Check the profile folder, available space and file format."
+                                ),
+                                w!("Bookmarks"),
+                                MB_ICONWARNING,
+                            );
+                        }
+                    }
+                }
+            }
             Options => {
                 if let Err(error) = self.options() {
                     Self::report(self.hwnd, error);
@@ -1533,7 +1628,13 @@ mod tests {
 
     #[test]
     fn holding_a_key_cannot_toggle_protection_or_queue_twice() {
-        for action in [Action::Protect, Action::Queue, Action::Options] {
+        for action in [
+            Action::Protect,
+            Action::Queue,
+            Action::Options,
+            Action::Bookmarks,
+            Action::ToggleBookmark,
+        ] {
             assert!(action.accepts_key(1));
             assert!(!action.accepts_key((1 << 30) | 1));
         }

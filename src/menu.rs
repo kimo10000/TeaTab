@@ -2,6 +2,7 @@
 //! are accepted, never WM_COMMAND data supplied to the browser window.
 use crate::{
     app::App,
+    bookmarks::Bookmark,
     budget::{Budget, MIB},
     lifecycle::{Mode, Policy},
     sites,
@@ -37,13 +38,7 @@ impl Menu {
         unsafe { AppendMenuW(self.0, flags, id, &HSTRING::from(text)) }
     }
 
-    fn action(
-        &self,
-        items: &mut Vec<Choice>,
-        name: &str,
-        choice: Choice,
-        selected: bool,
-    ) -> Result<()> {
+    fn action<T>(&self, items: &mut Vec<T>, name: &str, choice: T, selected: bool) -> Result<()> {
         items.push(choice);
         self.add(
             if selected { MF_CHECKED } else { MF_STRING },
@@ -63,6 +58,10 @@ impl Menu {
             policy.mode = Mode::Custom;
             child.action(items, &label, Choice::Policy(policy), selected)?;
         }
+        self.submenu(name, child)
+    }
+
+    fn submenu(&self, name: &str, child: Self) -> Result<()> {
         self.add(MF_POPUP, child.0.0 as usize, name)?;
         // The parent now owns and destroys the submenu.
         std::mem::forget(child);
@@ -230,8 +229,67 @@ pub fn show(app: &App, current: Policy, custom: Policy) -> Result<Option<Choice>
             tab.site_protected,
         )?;
     }
+    choose(app, &root, items, app.layout.width - 11.)
+}
+
+pub enum BookmarkChoice {
+    Save,
+    Remove(usize),
+    Open(usize),
+}
+
+pub fn bookmarks(
+    app: &App,
+    current: Option<&Bookmark>,
+    saved: Option<usize>,
+) -> Result<Option<BookmarkChoice>> {
+    let root = Menu::new()?;
+    let mut items = Vec::new();
+    if let Some(index) = saved {
+        root.action(
+            &mut items,
+            "&Remove this bookmark\tCtrl+D",
+            BookmarkChoice::Remove(index),
+            false,
+        )?;
+    } else if current.is_some() {
+        root.action(
+            &mut items,
+            "&Bookmark this page\tCtrl+D",
+            BookmarkChoice::Save,
+            false,
+        )?;
+    } else {
+        root.add(MF_GRAYED, 0, "Bookmark this page\tCtrl+D")?;
+    }
+    root.add(MF_SEPARATOR, 0, "")?;
+    if app.bookmarks.is_empty() {
+        root.add(MF_GRAYED, 0, "No bookmarks yet")?;
+    } else {
+        root.add(MF_GRAYED, 0, "Open in a new tab")?;
+        let remove = Menu::new()?;
+        for (i, bookmark) in app.bookmarks.iter().enumerate() {
+            let mut label = bookmark.label();
+            if i < 9 {
+                label = format!("&{}   {label}", i + 1);
+            }
+            root.action(
+                &mut items,
+                &label,
+                BookmarkChoice::Open(i),
+                saved == Some(i),
+            )?;
+            remove.action(&mut items, &label, BookmarkChoice::Remove(i), false)?;
+        }
+        root.add(MF_SEPARATOR, 0, "")?;
+        root.submenu("&Delete a bookmark", remove)?;
+    }
+    choose(app, &root, items, app.layout.star().right)
+}
+
+fn choose<T>(app: &App, root: &Menu, mut items: Vec<T>, right: f32) -> Result<Option<T>> {
     let mut point = POINT {
-        x: app.layout.px(app.layout.width - 11.),
+        x: app.layout.px(right),
         y: app.layout.px(88.),
     };
     unsafe {
