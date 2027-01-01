@@ -17,6 +17,7 @@ public sealed class TeaFixture : IDisposable
     public string Viewport => viewport;
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public int Visits(string path) => seen.TryGetValue(path, out var n) ? n : 0;
+    public volatile int FilterLoadUs;
     public volatile bool Unavailable;
     public volatile bool SlowTransferDone;
     public readonly string DownloadName = "teatab-" + Guid.NewGuid().ToString("N") + ".txt";
@@ -49,6 +50,7 @@ public sealed class TeaFixture : IDisposable
                 string path = parts[1];
                 while (!string.IsNullOrEmpty(reader.ReadLine())) { }
                 string html = "";
+                string mime = "text/html";
                 if (path.StartsWith("/case/") && int.TryParse(path.Substring(6), out int test)) {
                     int visit = seen.AddOrUpdate(path, 1, (_,n) => n+1);
                     if (Unavailable && test == 5) {
@@ -74,6 +76,26 @@ public sealed class TeaFixture : IDisposable
                         "<h2 style='margin-top:685px'>Reading position</h2><script>addEventListener('load',()=>{new Image().src='/ready/" + test + "'})</script>";
                 } else if (path.StartsWith("/ready/") || path.StartsWith("/check/")) {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                } else if (path == "/filter") {
+                    seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                    string remote = "http://localhost:" + Port;
+                    html = "<!doctype html><meta charset=utf-8><title>Fixture 93</title>" +
+                        "<style>body{font:18px Segoe UI;margin:8% auto;max-width:38em;color:#402117}h1{color:#9d3512}</style>" +
+                        "<h1>Network filtering</h1><p>Testing scripts from two local hosts.</p>" +
+                        "<script src='/pagead/js/adsbygoogle.js?client=local'></script>" +
+                        "<script src='" + remote + "/normal.js'></script>" +
+                        "<script src='" + remote + "/pagead/js/adsbygoogle.js?client=one' " +
+                        "onerror=\"new Image().src='/check/blocked'\"></script>" +
+                        "<script>window.onload=()=>setTimeout(()=>{const time=performance.getEntriesByType('navigation')[0].loadEventEnd;" +
+                        "new Image().src='/load/'+Math.round(time*1000)},0)</script>";
+                } else if (path.StartsWith("/pagead/js/adsbygoogle.js?") || path == "/normal.js") {
+                    seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                    mime = "application/javascript";
+                    var key = path == "/normal.js" ? "normal" : path.EndsWith("=one") ? "ad" : "local";
+                    html = "new Image().src='/check/" + key + "';";
+                } else if (path.StartsWith("/load/") && int.TryParse(path.Substring(6), out int micros)) {
+                    FilterLoadUs = micros;
+                    seen.AddOrUpdate("/load", 1, (_,n) => n+1);
                 } else if (path == "/seed") {
                     html = "<!doctype html><script>localStorage.setItem('tea','regular');document.title='Fixture 90'</script>";
                 } else if (path == "/isolation") {
@@ -118,7 +140,7 @@ public sealed class TeaFixture : IDisposable
                         "window.onload=()=>{visible();fetch('/done/" + id + "')}</script>";
                 }
                 var bytes = Encoding.UTF8.GetBytes(html);
-                var headers = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + bytes.Length + "\r\n\r\n");
+                var headers = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Type: " + mime + "; charset=utf-8\r\nContent-Length: " + bytes.Length + "\r\n\r\n");
                 stream.Write(headers, 0, headers.Length);
                 stream.Write(bytes, 0, bytes.Length);
             } catch (IOException) { /* Chromium can drop speculative sockets. */ }

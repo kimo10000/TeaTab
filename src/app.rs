@@ -493,6 +493,7 @@ pub struct App {
     dir: std::path::PathBuf,
     pub prefs: Preferences,
     pub grants: Rc<Grants>,
+    pub blocker: Rc<crate::blocking::Blocker>,
     pub journal: Option<Journal>,
     pub transfers: Vec<downloads::Transfer>,
     session_warning: bool,
@@ -541,6 +542,21 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
         Some(t) => t.0.clone(),
         None => engine::profile()?,
     };
+    let blocker = Rc::new(crate::blocking::Blocker::default());
+    let filter_settings_valid = private
+        || match crate::profile::filtering(&dir) {
+            Ok(config) => {
+                blocker.configure(config);
+                true
+            }
+            Err(_) => {
+                blocker.configure(crate::blocking::Config {
+                    disabled: true,
+                    ..Default::default()
+                });
+                false
+            }
+        };
     let loaded = if private {
         Ok(Preferences::private())
     } else {
@@ -656,6 +672,7 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
             dir,
             journal,
             grants: Rc::default(),
+            blocker,
             transfers: Vec::new(),
             history_warning: false,
             session_warning: false,
@@ -707,6 +724,9 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
         }
         if SetTimer(Some(hwnd), 1, 2000, None) == 0 {
             return Err(Error::from_thread());
+        }
+        if !filter_settings_valid {
+            app.notify("TeaTab could not read blocking.toml. Ad filtering is off and the file has been preserved.");
         }
         if !valid {
             app.notify(
@@ -1574,6 +1594,7 @@ impl App {
                         self.private,
                         passwords,
                         self.grants.clone(),
+                        self.blocker.clone(),
                     )?;
                     if self.private {
                         trace_state(t.id, "private verified");

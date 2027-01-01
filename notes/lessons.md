@@ -41,3 +41,11 @@
 - Keep the previous session intact until the settings change commits. A stale preference write must leave pending recovery available.
 - A failed navigation can leave the same source in place. Retire the prior session entry on the matching completion and only reinstate it from verified GET evidence. Ignore late completions.
 - Use the browser’s product version in setup. Read it from the executable to keep both Windows version labels aligned.
+
+## 2027-01-01 · [[research|Network filtering]]
+
+- A rule match can still fail to install a response. The failed-response test verifies that only a successful interception increments the count.
+- The on and off cases retain the same request observers. Record the result as a net change for this workload. A separate baseline is needed to isolate the observer cost.
+- The first installed filter check timed out and profile deletion reported a sharing violation, hiding the test failure. Print loopback counts on failure and remove a profile only after the harness confirms clean exit.
+- A fresh controller can lack a usable source during startup. Allow only its first pending GET as a fallback. Retire that evidence on another document, redirect or completion while retaining separate session verification.
+- With separate resource filters the hosted runtime executed all three scripts but logged no script callbacks. Subscribe once to all contexts and classify after the activity check. Keep the network and execution assertions independent.

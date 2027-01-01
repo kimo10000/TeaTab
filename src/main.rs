@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(any(windows, test))]
+mod blocking;
+#[cfg(any(windows, test))]
 mod bookmarks;
 #[cfg(any(windows, test))]
 mod budget;
@@ -33,6 +35,8 @@ mod dialogs;
 mod downloads;
 #[cfg(windows)]
 mod engine;
+#[cfg(windows)]
+mod filtering;
 #[cfg(windows)]
 mod memory;
 #[cfg(windows)]

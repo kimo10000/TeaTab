@@ -6,7 +6,9 @@ TeaTab is a Rust browser prototype for Windows 10 and 11 x64. The tab strip and 
 
 ## Install
 
-Download and run **TeaTab-Setup.exe**. This single installer adds TeaTab to the Start menu and desktop for the current Windows user. It includes the C runtime and WebView2 loader in the application. On a PC missing Evergreen, setup uses Microsoft's signed bootstrapper to fetch the runtime, which needs an internet connection. The installer itself is unsigned. Keep Windows security checks enabled.
+[**Download TeaTab-Setup.exe for Windows x64**](https://github.com/kimo10000/TeaTab/releases/latest/download/TeaTab-Setup.exe) · [Release notes and checksum](https://github.com/kimo10000/TeaTab/releases/latest)
+
+Run the downloaded EXE. This single installer adds TeaTab to the Start menu and desktop for the current Windows user. It includes the C runtime and WebView2 loader in the application. On a PC missing Evergreen, setup uses Microsoft's signed bootstrapper to fetch the runtime, which needs an internet connection. The installer itself is unsigned. Keep Windows security checks enabled.
 
 Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the browser profile and downloaded files on disk. The [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml) also produces a separate application binary for developers with WebView2 already installed.
 
@@ -17,6 +19,7 @@ Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the
 | Open TeaTab’s menu | Three dots at the upper right or Alt+F |
 | Open history | Ctrl+H |
 | Manage downloads | Ctrl+J |
+| Review blocked requests or allow a site | Alt+F → Ad filtering |
 | Open a private window | Ctrl+Shift+N or launch with `--private` |
 | Open profile settings | Ctrl+, |
 | Focus address bar | Ctrl+L, Alt+D or F6 |
@@ -34,6 +37,14 @@ Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the
 | Reload | Ctrl+R or F5 |
 
 Click the plus to open a tab. Click its close button or middle-click the tab to close it. The top-right readout covers the TeaTab process and its descendants. See [measurement definitions](BENCHMARKS.md).
+
+## Ad filtering preview
+
+TeaTab starts with [18 built-in rules](src/network_rules.txt) for selected third-party ads and trackers. Open **Ad filtering** in the three-dot menu to see how many requests the window blocked. Clear **Block ads and trackers** to turn filtering off across that window. Use **Allow on** to make an exception for the current host. Both changes apply to future requests. Reload a page to fetch anything already blocked.
+
+Normal windows save these choices for future launches. An exception covers the exact hostname across ports and web schemes. It excludes subdomains. Each private window starts with the defaults and forgets changes when closed. Counts reset on exit.
+
+This first build filters network requests only. It does not hide empty ad spaces, download lists or include full EasyList and EasyPrivacy coverage.
 
 ## Bookmarks
 

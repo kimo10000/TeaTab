@@ -1,6 +1,7 @@
 //! Only normal windows enter this module's persistent stores. The first window
 //! owns the restart journal. Never let a second process claim a live crash file.
 use crate::{
+    blocking::Config,
     bookmarks::Bookmark,
     budget::{Budget, MIB},
     lifecycle::{Mode, Policy},
@@ -63,6 +64,26 @@ fn lock(dir: &Path, name: &str) -> io::Result<File> {
         .open(dir.join(name))?;
     f.try_lock()?;
     Ok(f)
+}
+
+// Keep filtering choices separate so an M3 profile can still be opened by M3.
+pub fn filtering(dir: &Path) -> io::Result<Config> {
+    let config = read::<Config>(dir, "blocking.toml")?.unwrap_or_default();
+    if !config.valid() {
+        return Err(invalid());
+    }
+    Ok(config)
+}
+
+pub fn save_filtering(dir: &Path, previous: &Config, next: &Config) -> io::Result<()> {
+    if !next.valid() {
+        return Err(invalid());
+    }
+    let _guard = lock(dir, "blocking.lock")?;
+    if filtering(dir)? != *previous {
+        return Err(io::Error::from(ErrorKind::ResourceBusy));
+    }
+    write(dir, "blocking.toml", next)
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -321,6 +342,39 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn filtering_is_isolated_validated_and_uses_stale_write_protection() {
+        let d = Sandbox::new();
+        let previous = filtering(&d.0).unwrap();
+        assert!(!previous.disabled);
+        let mut next = previous.clone();
+        next.toggle_site("example.org".into());
+        save_filtering(&d.0, &previous, &next).unwrap();
+        assert_eq!(filtering(&d.0).unwrap(), next);
+        assert!(save_filtering(&d.0, &previous, &previous).is_err());
+        assert!(!d.0.join(SETTINGS).exists());
+        for bad in [
+            "bad host",
+            "user@host",
+            "host/path",
+            "*.example.org",
+            "localhost:99",
+            "UPPER.host",
+            "host.",
+        ] {
+            let mut invalid = next.clone();
+            invalid.toggle_site(bad.to_owned());
+            assert!(save_filtering(&d.0, &next, &invalid).is_err(), "{bad}");
+        }
+        fs::write(d.0.join("blocking.toml"), "unreadable").unwrap();
+        assert!(filtering(&d.0).is_err());
+        assert!(save_filtering(&d.0, &next, &previous).is_err());
+        assert_eq!(
+            fs::read_to_string(d.0.join("blocking.toml")).unwrap(),
+            "unreadable"
+        );
     }
 
     #[test]

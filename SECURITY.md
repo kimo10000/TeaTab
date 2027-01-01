@@ -22,6 +22,7 @@ The normal profile also contains local, unencrypted TeaTab files. Anyone who can
 
 | File | Contents and deletion |
 |---|---|
+| `blocking.toml` | Ad filtering switch and up to 512 exact host exceptions in plain text. Counts stay in memory. |
 | `settings.toml` | Memory policy, exact protected hostnames and privacy choices. No passwords. |
 | `history.toml` | Up to 256 unique recent titles and URLs, newest first. Pause, remove individual links or clear the list in History. Manage engine history separately in Settings. |
 | `session.toml` | Opt-in restart and crash recovery. Full eligible URLs, selected position and clean-exit marker. Turning recovery off removes the snapshot. |
@@ -42,9 +43,15 @@ TeaTab requests SmartScreen reputation checks through `ICoreWebView2Settings8` a
 - [Microsoft privacy documentation for SmartScreen](https://learn.microsoft.com/en-us/legal/microsoft-edge/privacy#smartscreen)
 - [WebView2 differences and Google authentication](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/browser-features#google-authentication)
 
+## Network filtering
+
+For document-initiated requests, TeaTab compares the resource with the top-level address using adblock-rust. Only third-party HTTP or HTTPS GET and HEAD requests for scripts, images, styles, fonts, media, XHR and fetch are eligible. A matching request receives a local empty 403 response with caching disabled. Navigations, workers, form submissions and uncertain classifications pass through. A missing hook leaves the page usable and shows a warning in the menu. An unreadable settings file disables filtering without replacing the file.
+
+Rules are bundled with the application. This feature sends no URLs to a filtering service. A normal window loads its preferences when opened and rejects stale edits. Private windows use independent defaults. Filter exceptions grant no permissions and do not affect unloading.
+
 ## Unloading and recovery
 
-Every controller observes selected WebView2 request methods and resource types. It leaves the requests unchanged. A POST, a fetch or XHR request, a download, a frame, a permission request, audio activity or a screen capture request rules out automatic unloading for that controller. Missing monitoring APIs also rule it out. The automatic unload guard keeps a transient document address for GET verification. Recovery never serializes request bodies, headers or form fields. URLs can themselves contain tokens.
+The unload guard observes original WebView2 request methods and resource types independently of any filtering decision. A POST, a fetch or XHR request, a download, a frame, a permission request, audio activity or a screen capture request rules out automatic unloading for that controller. Missing monitoring APIs also rule it out. The automatic unload guard keeps a transient document address for GET verification. Recovery never serializes request bodies, headers or form fields. URLs can themselves contain tokens.
 
 For a potential unload TeaTab calls the local WebView2 DevTools Protocol API. DOM search counts risky controls, including controls inside closed shadow trees. An isolated script checks document readiness, interaction and state indicators. It returns only two bounded scroll coordinates on success. TeaTab never opens a debugging port, requests matching nodes or installs persistent scripts. Only validated integers enter the scroll command. Session diagnostics record numeric tab IDs and transitions.
 
@@ -53,7 +60,7 @@ A fresh controller navigates to the saved HTTP or HTTPS address using the same p
 
 ## Local policy and benchmark data
 
-Host exceptions are exact normalized hostnames saved after menu edits in a normal window. They affect suspension and unloading only. They never enable camera, microphone, capture or other web permissions. A mode switch can enable unloading at any time, so request guards start with the first navigation even in Performance mode.
+Keep-awake exceptions are exact normalized hostnames saved after menu edits in a normal window. They affect suspension and unloading only. They never enable camera, microphone, capture or other web permissions. A mode switch can enable unloading at any time, so request guards start with the first navigation even in Performance mode.
 
 Automatic sizing reads local physical memory counters. Host diagnostics include memory values, policy settings and fixed event names. Profile actions omit site rules, URLs and page titles. The optional public benchmark opens a fixed set of HTTPS pages in fresh temporary profiles. The websites receive ordinary browser requests. The driver checks titles in memory and retains numeric IDs and status events. It never captures public-page screenshots or depends on accounts.
 

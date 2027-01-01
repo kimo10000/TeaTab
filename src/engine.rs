@@ -84,8 +84,9 @@ fn permission(kind: COREWEBVIEW2_PERMISSION_KIND) -> Option<Permission> {
 
 pub struct Page {
     pub controller: Controller,
-    pub web: ICoreWebView2,
+    pub web: Rc<ICoreWebView2>,
     activity: Rc<Activity>,
+    pub filtering: bool,
     closed: bool,
 }
 
@@ -108,10 +109,12 @@ impl Page {
         private: bool,
         passwords: bool,
         grants: Rc<Grants>,
+        blocker: Rc<crate::blocking::Blocker>,
     ) -> Result<Self> {
         unsafe {
-            let web = controller.CoreWebView2()?;
-            let page = Self {
+            let web = Rc::new(controller.CoreWebView2()?);
+            let mut page = Self {
+                filtering: false,
                 controller,
                 web,
                 activity: Rc::default(),
@@ -144,8 +147,12 @@ impl Page {
             // Web content gets no bridge, startup script or native protocol access.
             // A mode change can enable unloading later. Observe the original
             // request from the start, even in Performance mode.
-            if page.activity.install(web).is_err() {
-                page.activity.block();
+            match page.activity.install(web, blocker) {
+                Ok(()) => page.filtering = true,
+                Err(_) => page.activity.block(),
+            }
+            if !page.filtering {
+                crate::app::trace_state(0, "filter unavailable");
             }
             let mut token = 0;
             web.cast::<ICoreWebView2_18>()?

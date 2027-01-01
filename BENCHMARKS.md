@@ -107,3 +107,20 @@ A server change, rate limit, redirect or network fault can invalidate a comparis
 | 2 | 247.47 | 181.59 | 65.88 |
 
 The unrounded samples averaged 247.57 and 180.32 MiB respectively. These figures apply to the accelerated five-page workload on the hosted desktop. The Milestone 3 bookmark checks use an isolated profile and run separately from all measured sessions.
+
+## Milestone 4 starter rules
+
+The installed browser loads one local page in four fresh windows. The first pair runs with filtering enabled then disabled. The second reverses the order. Each load requests a matching third-party script, its same-host counterpart and an unrelated third-party script. The server checks arrivals and page-reported execution before accepting samples.
+
+Use *filter-cost.csv* with *environment.json*. Read one navigation loadEventEnd value in microseconds per round and variant. The value repeats on process rows. After three seconds, take three private working set samples 1.1 seconds apart. Sum bytes per sample for the entire tree, including WebView2, then average the totals in MiB. The Host column identifies TeaTab alone.
+
+Both variants register the same request hooks. This measures the net effect of enabling the starter engine and omitting one script. Interception overhead, memory for full subscriptions and general browsing speed require separate measurements.
+
+[Windows run 53127137572](https://github.com/kimo10000/TeaTab/actions/runs/53127137572) used WebView2 158.0.4370.61 on Windows build 26100. The installed browser blocked one third-party script while the other two scripts ran.
+
+| Starter filtering | Tree MiB | Host MiB | Load ms |
+|---|---:|---:|---:|
+| On | 62.25 | 8.36 | 887.1 |
+| Off | 63.61 | 8.31 | 1043.0 |
+
+These are two loads per setting, with additional diagnostic logging when enabled. The spread between runs exceeds the mean load-time difference. No general speed or memory improvement can be inferred.

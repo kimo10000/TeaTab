@@ -348,6 +348,14 @@ function Save-Window($Process,[string]$Path) {
 . "$PSScriptRoot/Policy.ps1"
 . "$PSScriptRoot/Bookmarks.ps1"
 . "$PSScriptRoot/Everyday.ps1"
+. "$PSScriptRoot/Filtering.ps1"
+$previousFilterCheck = $env:TEATAB_CHECK_FILTER
+try {
+    $env:TEATAB_CHECK_FILTER = '1'
+    Invoke-FilteringCheck
+} finally {
+    $env:TEATAB_CHECK_FILTER = $previousFilterCheck
+}
 Invoke-EverydayCheck
 Invoke-BookmarkCheck
 Invoke-PolicyCheck
