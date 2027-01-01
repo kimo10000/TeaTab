@@ -2,8 +2,9 @@
 
 ## 2027-01-01 · Milestone 6
 
-- Check the [latest public release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) on demand using the same bounded HTTPS transport as subscriptions. Build the page address from a validated numeric version. Keep unsigned executables outside automatic installation.
-- Preserve desktop choices through [setup tasks](https://jrsoftware.org/ishelp/topic_taskssection.htm). Alternate benchmark order to reduce order effects. A fresh profile still shares the operating system cache.
+- [GitHub release assets](https://docs.github.com/en/rest/releases/assets) include a digest. It detects a mismatched file. Require [Windows trust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust) and the running app’s exact signing certificate for publisher continuity.
+- Sign the app, [setup and uninstaller](https://jrsoftware.org/ishelp/topic_setup_signtool.htm) together. A changed certificate needs a manual upgrade. Preserve existing desktop shortcuts.
+- Compare fresh and reopened profiles. A fresh directory still shares operating system caches.
 
 ## 2027-01-01 · Milestone 5
 
@@ -14,7 +15,7 @@
 
 ## 2027-01-01 · Milestone 4
 
-- Match the first public tag to Cargo version 0.1.0. Only the authorized main merge can publish the tested setup EXE. Verify the anonymous download against the installer digest.
+- Verify every public download against the tested installer digest.
 - Share a lazy [adblock-rust](https://crates.io/crates/adblock/0.14.0) engine across controllers. Drop it when disabled.
 - Observe the original request for unloading first, then evaluate filters within the same [WebResourceRequested](https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/webresourcerequested) handler. Check source kind, method and top-level address before issuing a local response. Preserve unload vetoes, SmartScreen and the host boundary.
 - Measure two matched pairs in opposite order with the same installed executable. Both modes retain request hooks. See [benchmarks](BENCHMARKS.md) for scope.

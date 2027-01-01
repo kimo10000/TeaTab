@@ -3,9 +3,10 @@
 ## 2027-01-01 · Milestone 6
 
 - Keep installation to one EXE. Make the desktop shortcut optional, remember that choice and preserve profiles during upgrades and removal.
-- Begin app updates with an explicit check in a normal window. Display both versions and ask before opening the official release page. Defer automatic installation until publisher signing and update verification are in place.
-- Compare launch and first-page timing across fresh and reopened test profiles. Expand beyond the two TeaTab builds and existing Edge workloads in later rounds.
-- Outstanding work includes a signing identity and release process, installer verification and recovery for in-app updates, broader browser benchmarks, compatibility testing and final release review.
+- Keep manual release checks for every normal window. Signed installations can opt into daily checks and installation on clean exit. Restore the previous application if the replacement fails its runtime probe.
+- Exercise real Authenticode and installer checks on ephemeral Windows runners with a disposable identity. Production requires the publisher’s trusted certificate. Keep test signatures and private keys out of published artifacts.
+- Exercise upgrade compatibility with both published versions and compare the installed browsers with matched local workloads. Retain raw measurements, report missing cases and separate lazy tabs from loaded pages.
+- Stay on milestone-6 pending owner review. No release or merge in this step.
 
 ## 2027-01-01 · Milestone 5 accepted
 
