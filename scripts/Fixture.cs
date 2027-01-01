@@ -18,6 +18,7 @@ public sealed class TeaFixture : IDisposable
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public int Visits(string path) => seen.TryGetValue(path, out var n) ? n : 0;
     public volatile bool Unavailable;
+    public readonly string DownloadName = "teatab-" + Guid.NewGuid().ToString("N") + ".txt";
 
     public TeaFixture() {
         listener.Start();
@@ -72,6 +73,17 @@ public sealed class TeaFixture : IDisposable
                         "<h2 style='margin-top:685px'>Reading position</h2><script>addEventListener('load',()=>{new Image().src='/ready/" + test + "'})</script>";
                 } else if (path.StartsWith("/ready/") || path.StartsWith("/check/")) {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                } else if (path == "/seed") {
+                    html = "<!doctype html><script>localStorage.setItem('tea','regular');document.title='Fixture 90'</script>";
+                } else if (path == "/isolation") {
+                    html = "<!doctype html><script>document.title=localStorage.getItem('tea')?'Fixture 90':'Fixture 91';localStorage.setItem('tea','isolated')</script>";
+                } else if (path == "/permission") {
+                    html = "<!doctype html><title>Fixture 92</title><script>navigator.geolocation.getCurrentPosition(()=>{},()=>{},{timeout:1500})</script>";
+                } else if (path == "/download") {
+                    seen.AddOrUpdate(path,1,(_,n)=>n+1);
+                    byte[] payload = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Disposition: attachment; filename=" + DownloadName + "\r\nConnection: close\r\nContent-Length: 6\r\n\r\nTeaTab");
+                    stream.Write(payload,0,payload.Length);
+                    return;
                 } else if (path == "/drop") {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
                     return; // close the socket without returning an HTTP response
@@ -169,6 +181,7 @@ public sealed class TeaFixture : IDisposable
             throw new Exception("Could not send native mouse events");
     }
 
+    public static void OpenTools(IntPtr h) => ToolbarClick(h, 23);
     public static void OpenOptions(IntPtr h) => ToolbarClick(h, 60);
     public static void OpenBookmarks(IntPtr h) => ToolbarClick(h, 165);
 

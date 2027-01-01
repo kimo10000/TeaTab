@@ -347,6 +347,8 @@ function Save-Window($Process,[string]$Path) {
 } | ConvertTo-Json | Set-Content "$dir\environment.json"
 . "$PSScriptRoot/Policy.ps1"
 . "$PSScriptRoot/Bookmarks.ps1"
+. "$PSScriptRoot/Everyday.ps1"
+Invoke-EverydayCheck
 Invoke-BookmarkCheck
 Invoke-PolicyCheck
 Invoke-DeadlineCheck

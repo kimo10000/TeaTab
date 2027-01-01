@@ -12,6 +12,12 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('profile.rs','!Preferences::load(dir)?.history','false','profile::tests::pause_remove_and_clear_history_never_touch_other_profiles'),
+        @('profile.rs','self.pending.is_some() ||','false ||','profile::tests::restart_keeps_order_skips_unsafe_links_and_protects_crash_record'),
+        @('profile.rs','s.validate()?;', 'let _ = s;', 'profile::tests::malformed_snapshots_are_never_replayed_or_overwritten'),
+        @('permissions.rs','origin(top).as_ref() != Some(&key)','false','permissions::tests::grants_require_the_exact_top_level_origin_and_type'),
+        @('navigation.rs','self.waiting.replace(false)','true','navigation::tests::subframes_never_replace_top_level_request_evidence'),
+        @('bookmarks.rs','*b == item', 'b.url == item.url','bookmarks::tests::portable_folders_merge_by_url_and_never_overwrite_files'),
         @('bookmarks.rs','!navigation::allowed(raw)', 'false', 'bookmarks::tests::bookmark_storage_rejects_unsafe_and_partial_records'),
         @('bookmarks.rs','lock.try_lock()?;', 'let _ = lock;', 'bookmarks::tests::another_writer_cannot_be_overwritten_while_it_holds_the_lock'),
         @('bookmarks.rs','displayed.iter()', 'read(profile)?.iter()', 'bookmarks::tests::stale_star_never_reverses_another_windows_edit'),
@@ -28,6 +34,7 @@ try {
         @('navigation.rs','url::Host::Domain(name) => name == "localhost"', 'url::Host::Domain(name) => name.starts_with("127.") || name == "localhost"', 'navigation::tests::loopback_defaults_never_apply_to_external_names')
     )
     if ($IsWindows) {
+        $mutations += ,@('app.rs','self.session_url = None;', 'let _ = self.session_url.as_ref();','app::tests::changing_source_drops_the_preceding_session_address')
         $mutations += ,@('memory.rs','pids.get(&parent)','pids.get(&root)','memory::tests::includes_host_and_deep_children_only_once')
         $mutations += ,@('memory.rs','entry.0 >= *start','true','memory::tests::stale_parent_link_cannot_inflate_the_budget')
         $mutations += ,@('memory.rs','entry.0 > snapshot_time','false','memory::tests::replaced_process_invalidates_the_reading')
