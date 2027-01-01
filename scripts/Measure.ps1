@@ -9,7 +9,8 @@ param(
     [ValidateRange(3,120)][int]$SettleSeconds = 10,
     [switch]$CaptureWindow,
     [switch]$ExerciseBudget,
-    [switch]$PublicSites
+    [switch]$PublicSites,
+    [string]$StableTeaTab
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest

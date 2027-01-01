@@ -17,6 +17,25 @@ function Submit-FilterFile($Driver,$Window,[string]$Path) {
     Wait-Condition {([regex]::Matches($Driver.Trace,'lists loading')).Count -gt $before} 'accepting the file in the Windows picker' 12
 }
 
+function Invoke-StableFilterCheck([string]$TeaTab,[string]$ProfilePath) {
+    # Only this nested test uses v0.1.0. Invoke-TestWindow inherits the test
+    # executable from this function's scope and still uses the isolated profile.
+    $legacyServer=[TeaFixture]::new()
+    $legacyUrl="http://127.0.0.1:$($legacyServer.Port)/filter"
+    try {
+        Invoke-TestWindow 'list-stable' @($legacyUrl) {
+            param($driver,$proc,$window)
+            Wait-FilterPage $legacyServer 1 1
+            Select-Tool $driver 'fa'
+            Wait-Condition {$driver.Trace.Contains('filter exception changed')} 'stable filter edit'
+            [TeaFixture]::Click($window,97,69)
+            Wait-FilterPage $legacyServer 2 1
+            Select-Tool $driver 'fa'
+            Wait-Condition {([regex]::Matches($driver.Trace,'filter exception changed')).Count -eq 2} 'remove stable exception'
+        } -SharedProfile $ProfilePath
+    } finally { $legacyServer.Dispose() }
+}
+
 function Invoke-ListCheck {
     $server=[TeaFixture]::new()
     $url="http://127.0.0.1:$($server.Port)/lists"
@@ -29,11 +48,20 @@ function Invoke-ListCheck {
     try {
         Invoke-TestWindow 'list-import' @() {
             param($driver,$proc,$window)
+            # Write the shared stable settings before changing the new options.
+            Select-Tool $driver 'fb'
+            Wait-Condition {$driver.Trace.Contains('filtering disabled')} 'initial filter preference'
+            Select-Tool $driver 'fb'
+            Wait-Condition {$driver.Trace.Contains('filtering enabled')} 'restoring the default'
+            $baseHash=(Get-FileHash (Join-Path $shared 'blocking.toml')).Hash
             Select-Tool $driver 'fli'
             Submit-FilterFile $driver $window $local
             Wait-ListOperation $driver 1 'compiling a local list'
             Select-Tool $driver 'fh'
             Wait-Condition {$driver.Trace.Contains('cosmetic setting changed')} 'cosmetic setting'
+            if ((Get-FileHash (Join-Path $shared 'blocking.toml')).Hash -ne $baseHash) {
+                throw 'New filter settings changed the stable file'
+            }
             [TeaFixture]::Navigate($window,$url)
             Wait-Title $proc 94
             Wait-Condition {
@@ -55,12 +83,23 @@ function Invoke-ListCheck {
             if ((Get-FileHash $cache).Hash -ne $saved) {throw 'Bad file replaced the working rules'}
         } -SharedProfile $shared
         $before=(Get-FileHash $cache).Hash
+        $options=Join-Path $shared 'filter-options.toml'
+        $preferences=(Get-FileHash $options).Hash
+        if ($StableTeaTab) {
+            Invoke-StableFilterCheck $StableTeaTab $shared
+            if ((Get-FileHash $options).Hash -ne $preferences -or (Get-FileHash $cache).Hash -ne $before) {
+                throw 'Stable build changed the new list settings or rules'
+            }
+            Write-Host 'Published v0.1.0 read and edited filter choices without changing the development lists'
+        }
         Invoke-TestWindow 'list-private' @('--private',$url) {
             param($driver,$proc,$window)
             Wait-Condition {$driver.Trace.Contains('private verified') -and $server.Visits('/check/custom-loaded') -eq 1} 'private default rules'
             if ($driver.Trace.Contains('lists loading') -or $driver.Trace.Contains('cosmetic style installed')) {throw 'Private list access'}
         } -SharedProfile $shared
-        if ((Get-FileHash $cache).Hash -ne $before) {throw 'Private profile changed filter cache'}
+        if ((Get-FileHash $cache).Hash -ne $before -or (Get-FileHash $options).Hash -ne $preferences) {
+            throw 'Private window changed normal filter data'
+        }
         Invoke-TestWindow 'list-restart' @($url) {
             param($driver,$proc,$window)
             Wait-ListOperation $driver 1 'local list restored without its original file'

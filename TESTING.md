@@ -156,6 +156,7 @@ Only the authorized Milestone 4 merge to main publishes v0.1.0 after the Windows
 | Import a local list and turn on element hiding. Try replacing it with HTML. | The third-party script never reaches the server. The matching banner disappears. Failed replacement leaves the saved bytes intact. |
 | Open the same URL in private and then as a normal startup URL. | Private uses the starter rules and leaves the normal cache untouched. The first normal page uses the saved rules. |
 | Turn filtering off and on, wait for loading, then reload. Remove the list and reload. | Filtering returns, then the removed rule stops blocking. The original import file survives. |
+| Import rules and enable element hiding. Reopen the same test profile with v0.1.0 and then the development build. | Branch pushes check both release hashes and use a disposable profile. The stable browser adds and removes a real site exception. The development build retains its copied list and element hiding. A separate unit test checks both new options against the stable schema. |
 | Damage a test cache, launch with a URL and confirm reset. | The page opens using starter rules. A byte-identical backup survives reset. |
 | Subscribe to each official list, enable updates, age both timestamps in a disposable profile, restart and update manually. | Both sources refresh, the revision advances once per update and both can be removed. This live test runs on pushes to milestone-5. |
 

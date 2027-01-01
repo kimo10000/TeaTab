@@ -16,6 +16,25 @@ function Invoke-Setup([string]$Exe, [string]$Options) {
     $process = Start-Process $Exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $Options" -WorkingDirectory $box -PassThru -Wait
     if ($process.ExitCode) {throw "Unexpected setup exit $($process.ExitCode)"}
 }
+# Exercise a return to the published build on this branch only. Verify both
+# hashes before use, then remove its installation before the clean setup test.
+$stable=''
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/milestone-5') {
+    $release=Join-Path $box 'stable-setup.exe'
+    $stable=Join-Path $box 'stable-browser.exe'
+    $url='https://github.com/kimo10000/TeaTab/releases/download/v0.1.0/TeaTab-Setup.exe'
+    Invoke-WebRequest -Uri $url -OutFile $release -TimeoutSec 90 -MaximumRetryCount 2
+    if ((Get-FileHash $release -Algorithm SHA256).Hash -ne '8914d081a2cc906aee3731389494e7397bb7b2e665d5498a340a58c5b79eb101') {
+        throw 'Unexpected v0.1.0 installer'
+    }
+    Invoke-Setup $release ('/DIR="' + $folder + '"')
+    Copy-Item -LiteralPath $app -Destination $stable
+    if ((Get-FileHash $stable -Algorithm SHA256).Hash -ne 'f9c853ee75e6cd8dcb4a168f0c2742d3a5d79721af39c65f9dac5e46b9e546c0') {
+        throw 'Unexpected v0.1.0 browser'
+    }
+    Invoke-Setup "$folder/unins000.exe" ''
+    if (Test-Path -LiteralPath $app) {throw 'Stable test setup was not removed'}
+}
 for ($pass=1; $pass -le 2; $pass++) {
     $log = "$box/setup-$pass.log"
     Invoke-Setup $setup ('/DIR="' + $folder + '" /LOG="' + $log + '"')
@@ -32,8 +51,8 @@ for ($pass=1; $pass -le 2; $pass++) {
     }
 }
 if (!(Test-Path "$([Environment]::GetFolderPath('Programs'))/TeaTab.lnk")) {throw 'Start shortcut missing'}
-# The only payload under test is the installed copy.
-./scripts/Measure.ps1 -TeaTab $app -CaptureWindow -ExerciseBudget
+# All measurements and feature checks use the installed development build.
+./scripts/Measure.ps1 -TeaTab $app -CaptureWindow -ExerciseBudget -StableTeaTab $stable
 Invoke-Setup "$folder/unins000.exe" ''
 if ((Test-Path $app) -or !(Test-Path "$box/Test profile/keep.txt") -or (Test-Path "$([Environment]::GetFolderPath('Programs'))/TeaTab.lnk")) {
     throw 'Uninstall did not remove only the program and shortcuts'
