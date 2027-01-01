@@ -73,6 +73,16 @@ impl Version {
     }
 }
 
+pub fn resource_matches(text: &[u16], expected: &str) -> bool {
+    // Inno writes fixed-width UTF-16 resources. Accept only its trailing
+    // ASCII space padding followed by exactly one terminal NUL.
+    let Some(body) = text.strip_suffix(&[0]) else {
+        return false;
+    };
+    let end = body.iter().rposition(|&c| c != 0x20).map_or(0, |i| i + 1);
+    body[..end].iter().copied().eq(expected.encode_utf16())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offer {
     pub version: Version,
@@ -266,6 +276,27 @@ mod tests {
         assert_eq!(sink.0, b"first");
     }
 
+    #[test]
+    fn inno_version_fields_use_fixed_width_space_padding() {
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
+        for expected in ["0.3.0", "TeaTab-Setup.exe"] {
+            assert!(resource_matches(&wide(expected), expected));
+            assert!(resource_matches(&wide(&format!("{expected:50}")), expected));
+            for bad in [
+                format!(" {expected}"),
+                format!("{expected}x"),
+                format!("{expected}\t"),
+                format!("{expected}\0x"),
+                format!("{expected}  x"),
+            ] {
+                assert!(!resource_matches(&wide(&bad), expected));
+            }
+            assert!(!resource_matches(
+                &expected.encode_utf16().collect::<Vec<_>>(),
+                expected
+            ));
+        }
+    }
     fn fixture() -> Value {
         json!({"tag_name":"v0.10.2","draft":false,"prerelease":false,
             "html_url":"https://github.com/kimo10000/TeaTab/releases/tag/v0.10.2",

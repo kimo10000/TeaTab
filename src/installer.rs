@@ -135,7 +135,7 @@ fn check_product(path: &Path, version: Version) -> io::Result<()> {
         )?;
         let translation = std::slice::from_raw_parts(ptr.cast::<u16>(), 2);
         for (key, expected) in [
-            ("OriginalFilename", "TeaTab-Setup.exe"),
+            ("OriginalFileName", "TeaTab-Setup.exe"),
             ("ProductVersion", &version.to_string()),
         ] {
             let query = HSTRING::from(format!(
@@ -148,7 +148,7 @@ fn check_product(path: &Path, version: Version) -> io::Result<()> {
                     && (1..=128).contains(&size),
             )?;
             let text = std::slice::from_raw_parts(ptr.cast::<u16>(), size as usize);
-            require(text.iter().copied().eq(expected.encode_utf16().chain([0])))?;
+            require(crate::updates::resource_matches(text, expected))?;
         }
     }
     Ok(())
