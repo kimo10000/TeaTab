@@ -9,6 +9,10 @@ mod lifecycle;
 #[cfg(any(windows, test))]
 mod navigation;
 #[cfg(any(windows, test))]
+mod permissions;
+#[cfg(any(windows, test))]
+mod profile;
+#[cfg(any(windows, test))]
 mod sites;
 
 #[cfg(not(windows))]
@@ -23,6 +27,10 @@ mod activity;
 mod app;
 #[cfg(windows)]
 mod chrome;
+#[cfg(windows)]
+mod dialogs;
+#[cfg(windows)]
+mod downloads;
 #[cfg(windows)]
 mod engine;
 #[cfg(windows)]

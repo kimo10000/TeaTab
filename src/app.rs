@@ -1,17 +1,22 @@
+mod tools;
 use crate::{
     bookmarks::{self, Bookmark},
     chrome::{Canvas, Layout},
+    dialogs, downloads,
     engine::{self, Controller, Environment, Page},
     lifecycle::{Mode, Policy, Position, State},
     memory,
     menu::{self, BookmarkChoice, Choice},
     navigation,
+    permissions::Grants,
+    profile::{Journal, Preferences},
     recovery::{Probe, Step, Task},
     sites::Sites,
 };
 use std::{
     cell::RefCell,
     collections::VecDeque,
+    rc::Rc,
     time::{Duration, Instant},
 };
 use windows::{
@@ -45,6 +50,12 @@ pub enum Action {
     Submit,
     Queue,
     Options,
+    Tools,
+    Private,
+    History,
+    Settings,
+    Downloads,
+    Recover,
     Bookmarks,
     ToggleBookmark,
     Protect,
@@ -57,13 +68,26 @@ impl Action {
         // Bit 30 is the previous key state in both Win32 and WebView2.
         !matches!(
             self,
-            Self::Protect | Self::Queue | Self::Options | Self::ToggleBookmark | Self::Bookmarks
+            Self::Protect
+                | Self::Queue
+                | Self::Options
+                | Self::ToggleBookmark
+                | Self::Bookmarks
+                | Self::Tools
+                | Self::Private
+                | Self::Settings
+                | Self::History
+                | Self::Downloads
+                | Self::Recover
         ) || flags & (1 << 30) == 0
     }
 }
 
 pub enum Event {
     Environment(Result<Environment>),
+    Failed(u64, bool),
+    Download(downloads::Transfer),
+    Cleared(bool, bool),
     Created(u64, Result<Controller>),
     Suspended(u64, u64, bool),
     Loading(u64, u64),
@@ -103,6 +127,11 @@ pub fn shortcut(key: u32) -> Option<Action> {
     let shift = down(VK_SHIFT);
     use Action::*;
     match (ctrl, alt, key) {
+        (true, false, 0x4e) if shift => Some(Private),
+        (true, false, 0x48) if !shift => Some(History),
+        (true, false, 0x4a) if !shift => Some(Downloads),
+        (true, false, 0xbc) if !shift => Some(Settings),
+        (false, true, 0x46) if !shift => Some(Tools),
         (true, false, 0x54) if !shift => Some(New),
         (true, false, 0x44) if !shift => Some(ToggleBookmark),
         (true, false, 0x4f) if shift => Some(Bookmarks),
@@ -224,6 +253,7 @@ pub struct Tab {
     pub protected: bool,
     pub site_protected: bool,
     retry_after: Option<Instant>,
+    session_url: Option<String>,
     pub title: String,
     pub url: String,
     pub page: Option<Page>,
@@ -288,6 +318,7 @@ impl Tab {
     fn source(&mut self, url: String) {
         if !url.is_empty() {
             if url != self.url {
+                self.session_url = None;
                 self.cancel_probe();
             }
             self.url = url;
@@ -455,6 +486,14 @@ pub struct App {
     canvas: Option<Canvas>,
     pub tabs: Vec<Tab>,
     pub bookmarks: Vec<Bookmark>,
+    pub private: bool,
+    dir: std::path::PathBuf,
+    pub prefs: Preferences,
+    pub grants: Rc<Grants>,
+    pub journal: Option<Journal>,
+    pub transfers: Vec<downloads::Transfer>,
+    session_warning: bool,
+    history_warning: bool,
     pub active: usize,
     next_id: u64,
     policy: Policy,
@@ -470,7 +509,7 @@ pub struct App {
     dirty: bool,
 }
 
-fn trace_state(id: u64, state: &str) {
+pub(crate) fn trace_state(id: u64, state: &str) {
     if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
         eprintln!("Tab {id} {state}");
     }
@@ -480,14 +519,37 @@ pub fn run() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-        let result = run_window();
+        let private = std::env::args_os().any(|s| s == "--private");
+        let temp = if private {
+            Some(tools::PrivateDirectory::create()?)
+        } else {
+            None
+        };
+        let result = run_window(temp.as_ref());
         EVENTS.with_borrow_mut(|q| q.clear());
         CoUninitialize();
         result
     }
 }
 
-fn run_window() -> Result<()> {
+fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
+    let private = temp.is_some();
+    let dir = match temp {
+        Some(t) => t.0.clone(),
+        None => engine::profile()?,
+    };
+    let loaded = if private {
+        Ok(Preferences::private())
+    } else {
+        Preferences::load(&dir)
+    };
+    let valid = loaded.is_ok();
+    let prefs = loaded.unwrap_or_default();
+    let journal = if !private && valid {
+        Journal::open(&dir, prefs.restore).ok()
+    } else {
+        None
+    };
     unsafe {
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let class = WNDCLASSEXW {
@@ -554,9 +616,23 @@ fn run_window() -> Result<()> {
             .skip(1)
             .filter_map(|s| s.into_string().ok())
             .collect();
-        let sites = Sites::launch(&args).ok_or_else(|| Error::new(E_INVALIDARG,
+        let sites = if args.iter().any(|a|a.starts_with("--protect-site=")){ Sites::launch(&args) }else{prefs.site_rules()}.ok_or_else(|| Error::new(E_INVALIDARG,
             "Use a host name such as --protect-site=example.org, without a URL, port or wildcard."))?;
-        let mut policy = Policy::launch(&args);
+        let mut policy = if args.iter().any(|s| {
+            [
+                "--mode=",
+                "--warm-tabs=",
+                "--budget-mib=",
+                "--idle-seconds=",
+                "--unload-seconds=",
+            ]
+            .iter()
+            .any(|key| s.starts_with(key))
+        }) {
+            Policy::launch(&args)
+        } else {
+            prefs.policy(prefs.mode)
+        };
         let (reading, resident) = memory::reading();
         policy.sample(resident, memory::physical());
         let mut app = App {
@@ -568,18 +644,27 @@ fn run_window() -> Result<()> {
             tabs: Vec::new(),
             // A corrupt bookmark file must never prevent a browser launch.
             // Opening the menu rereads the file and reports errors before edits.
-            bookmarks: engine::profile()
-                .ok()
-                .and_then(|path| bookmarks::read(&path).ok())
-                .unwrap_or_default(),
+            bookmarks: if private {
+                Vec::new()
+            } else {
+                bookmarks::read(&dir).unwrap_or_default()
+            },
+            private,
+            dir,
+            journal,
+            grants: Rc::default(),
+            transfers: Vec::new(),
+            history_warning: false,
+            session_warning: false,
             active: 0,
             next_id: 1,
             policy,
             custom: if policy.mode == Mode::Custom {
                 policy
             } else {
-                Policy::preset(Mode::Custom)
+                prefs.policy(Mode::Custom)
             },
+            prefs,
             sites,
             resident,
             next_ticket: 1,
@@ -604,6 +689,12 @@ fn run_window() -> Result<()> {
                 app.defer(url);
             }
         }
+        if app.tabs.is_empty()
+            && app.pending().is_some_and(|s| s.clean)
+            && app.restore_tabs().is_err()
+        {
+            app.notify("The previous session could not be opened.");
+        }
         if app.tabs.is_empty() {
             app.new_tab(None)?;
         }
@@ -614,7 +705,20 @@ fn run_window() -> Result<()> {
         if SetTimer(Some(hwnd), 1, 2000, None) == 0 {
             return Err(Error::from_thread());
         }
+        if !valid {
+            app.notify(
+                "TeaTab could not read settings. Password saving and session recovery are off.",
+            );
+        }
+        if app.prefs.restore && app.journal.is_none() {
+            app.notify("This profile is busy or the session file is damaged. This window won’t save a session.");
+        }
+        app.save_session(false);
         let result = app.event_loop();
+        if result.is_ok() {
+            app.save_session(true);
+        }
+        app.transfers.clear();
         let _ = KillTimer(Some(hwnd), 1);
         app.tabs.clear();
         app.environment = None;
@@ -630,7 +734,18 @@ impl App {
         let mut msg = MSG::default();
         while self.running {
             while let Some(e) = EVENTS.with_borrow_mut(|q| q.pop_front()) {
+                let update = matches!(
+                    e,
+                    Event::Refresh(_)
+                        | Event::Loaded(..)
+                        | Event::Open(_)
+                        | Event::Action(_)
+                        | Event::Click(..)
+                );
                 self.handle(e)?;
+                if update && self.running {
+                    self.save_session(false);
+                }
                 if !self.running {
                     return Ok(());
                 }
@@ -681,6 +796,9 @@ impl App {
                     if let Some(action) = action {
                         if action.accepts_key(msg.lParam.0 as i32) {
                             self.action(action)?;
+                            if self.running {
+                                self.save_session(false);
+                            }
                         }
                         continue;
                     }
@@ -761,7 +879,11 @@ impl App {
         unsafe {
             SetWindowTextW(
                 self.hwnd,
-                &HSTRING::from(format!("{} — TeaTab", tab.caption())),
+                &HSTRING::from(format!(
+                    "{} — TeaTab{}",
+                    tab.caption(),
+                    if self.private { " Private" } else { "" }
+                )),
             )?;
             if force || GetFocus() != self.edit {
                 self.set_url()?;
@@ -821,6 +943,9 @@ impl App {
         if i >= self.tabs.len() {
             return Ok(());
         }
+        if self.tabs.len() == 1 && !self.can_exit() {
+            return Ok(());
+        }
         let active = self.active == i;
         let removed = self.tabs.remove(i);
         if removed.state == State::Lazy {
@@ -850,6 +975,7 @@ impl App {
         self.tabs.push(Tab {
             id: self.next_id,
             state: State::Lazy,
+            session_url: Some(url.clone()),
             site_protected: self.sites.protects(&url),
             url,
             title,
@@ -878,6 +1004,9 @@ impl App {
         unsafe {
             let _ = SetFocus(Some(self.hwnd));
         }
+        if tab.page.is_none() && !self.private {
+            tab.session_url = Some(url.clone());
+        }
         let submission = tab.page.as_ref().map_or(Ok(()), |p| p.navigate(&url));
         if let Err(e) = tab.begin(url, submission) {
             Self::report(self.hwnd, e);
@@ -887,12 +1016,12 @@ impl App {
             tab.view_id = self.next_ticket;
             self.next_ticket += 1;
             if let Some(env) = &self.environment {
-                match engine::open(env, self.hwnd, tab.view_id) {
+                match engine::open(env, self.hwnd, tab.view_id, self.private) {
                     Ok(()) => tab.opening = true,
                     Err(e) => tab.failed(e),
                 }
             } else if !self.starting {
-                match engine::start(self.hwnd) {
+                match engine::start(self.hwnd, &self.dir) {
                     Ok(()) => self.starting = true,
                     Err(e) => tab.failed(e),
                 }
@@ -932,7 +1061,10 @@ impl App {
     }
 
     fn bookmark_action(&mut self, toggle: bool) -> Result<()> {
-        let profile = engine::profile()?;
+        if self.private {
+            return Ok(());
+        }
+        let profile = self.dir.clone();
         let current = self.current_bookmark();
         let id = self.tabs[self.active].id;
         self.dirty = true;
@@ -971,6 +1103,35 @@ impl App {
                 self.bookmarks = bookmarks::set(&profile, &self.bookmarks[index], false)?;
                 trace_state(id, "bookmark removed");
             }
+            Some(BookmarkChoice::Move(folder)) => {
+                if let Some(i) = saved {
+                    let folder = if let Some(label) = folder {
+                        Some(label)
+                    } else {
+                        dialogs::folder(self.hwnd)?
+                    };
+                    if let Some(name) = folder
+                        && self
+                            .current_bookmark()
+                            .is_some_and(|b| b.url == self.bookmarks[i].url)
+                    {
+                        self.bookmarks = bookmarks::move_to(&profile, &self.bookmarks[i], &name)?;
+                        trace_state(id, "bookmark moved");
+                    }
+                }
+            }
+            Some(BookmarkChoice::Import) => {
+                if let Some(from) = dialogs::backup(self.hwnd, false)? {
+                    self.bookmarks = bookmarks::import(&profile, &from)?;
+                    trace_state(id, "bookmarks imported");
+                }
+            }
+            Some(BookmarkChoice::Export) => {
+                if let Some(to) = dialogs::backup(self.hwnd, true)? {
+                    bookmarks::export(&profile, &to)?;
+                    trace_state(id, "bookmarks exported");
+                }
+            }
             Some(BookmarkChoice::Open(index)) => {
                 self.new_tab(Some(self.bookmarks[index].url.clone()))?;
             }
@@ -984,12 +1145,30 @@ impl App {
             None => return Ok(()),
             Some(Choice::Tab) => return self.action(Action::Protect),
             Some(Choice::Site(key)) => {
+                if !self
+                    .current_bookmark()
+                    .is_some_and(|b| crate::sites::host(&b.url).as_ref() == Some(&key))
+                {
+                    return Ok(());
+                }
+                let mut next = self.prefs.clone();
+                let mut persisted = next.site_rules().ok_or(Error::from(E_FAIL))?;
+                if persisted.protects(&self.tabs[self.active].url)
+                    == self.tabs[self.active].site_protected
+                {
+                    persisted.toggle(key.clone());
+                }
+                next.sites = persisted.names();
+                self.persist(next)?;
                 self.sites.toggle(key);
                 for tab in &mut self.tabs {
                     tab.update_site(&self.sites);
                 }
             }
             Some(Choice::Policy(mut policy)) => {
+                let mut next = self.prefs.clone();
+                next.remember(policy);
+                self.persist(next)?;
                 if self.policy.unload != policy.unload {
                     // A pending layout reply must not evict under a superseded rule.
                     for tab in &mut self.tabs {
@@ -1033,6 +1212,11 @@ impl App {
         let n = self.tabs.len();
         let tab = &self.tabs[i];
         match cmd {
+            Tools | Private | History | Settings | Downloads | Recover => {
+                if self.tools(cmd).is_err() {
+                    self.notify("This action could not be completed. Check profile access, available space and whether another window changed the settings.");
+                }
+            }
             New => self.new_tab(None)?,
             Close(j) => self.close(j)?,
             CloseActive => self.close(i)?,
@@ -1304,6 +1488,51 @@ impl App {
 
     fn handle(&mut self, evt: Event) -> Result<()> {
         match evt {
+            Event::Cleared(passwords, ok) => {
+                if ok {
+                    trace_state(
+                        0,
+                        if passwords {
+                            "saved passwords cleared"
+                        } else {
+                            "runtime history cleared"
+                        },
+                    );
+                    if std::env::var_os("TEATAB_DIAGNOSTICS").is_none() {
+                        unsafe {
+                            MessageBoxW(
+                                Some(self.hwnd),
+                                w!("The selected WebView2 data was cleared."),
+                                w!("TeaTab"),
+                                MB_ICONINFORMATION,
+                            );
+                        }
+                    }
+                } else {
+                    self.notify("WebView2 could not clear the selected data.");
+                }
+            }
+            Event::Download(op) => {
+                if self.transfers.len() >= 64 {
+                    self.transfers.retain(downloads::ongoing);
+                }
+                self.transfers.push(op);
+                trace_state(0, "download started");
+            }
+            Event::Failed(id, browser) => {
+                if self.tabs.iter().any(|t| t.view_id == id) {
+                    for t in &mut self.tabs {
+                        if t.view_id == id || (browser && t.view_id != 0) {
+                            t.unavailable("Page stopped. Reload to try again.".into());
+                            trace_state(t.id, "engine interrupted");
+                        }
+                    }
+                    if browser {
+                        self.environment = None;
+                    }
+                    self.refresh(false)?;
+                }
+            }
             Event::Environment(env) => {
                 self.starting = false;
                 for t in &mut self.tabs {
@@ -1311,7 +1540,7 @@ impl App {
                         continue;
                     }
                     match &env {
-                        Ok(env) => match engine::open(env, self.hwnd, t.view_id) {
+                        Ok(env) => match engine::open(env, self.hwnd, t.view_id, self.private) {
                             Ok(()) => t.opening = true,
                             Err(e) => t.failed(e),
                         },
@@ -1333,7 +1562,22 @@ impl App {
                 };
                 let t = &mut self.tabs[index];
                 let configured = result.and_then(|controller| {
-                    let page = Page::new(controller, self.hwnd, id)?;
+                    let passwords =
+                        !self.private && Preferences::load(&self.dir).is_ok_and(|p| p.passwords);
+                    let page = Page::new(
+                        controller,
+                        self.hwnd,
+                        id,
+                        self.private,
+                        passwords,
+                        self.grants.clone(),
+                    )?;
+                    if self.private {
+                        trace_state(t.id, "private verified");
+                    }
+                    if passwords {
+                        trace_state(t.id, "password prompts enabled");
+                    }
                     page.show(self.layout.page(), index == self.active)?;
                     page.navigate(&t.url)?;
                     if index == self.active && unsafe { GetFocus() } != self.edit {
@@ -1354,10 +1598,12 @@ impl App {
                 {
                     let t = &mut self.tabs[index];
                     let mut restoring = false;
+                    let mut completed = false;
                     match evt {
                         Event::Loading(_, nav) => t.progress(nav, true),
                         Event::Loaded(_, nav, ok) if t.navigation_id == Some(nav) => {
                             t.progress(nav, false);
+                            completed = ok;
                             trace_state(
                                 t.id,
                                 if ok {
@@ -1397,6 +1643,9 @@ impl App {
                         }
                     } else if restoring {
                         t.restore_failed();
+                    }
+                    if completed {
+                        self.remember_visit(index);
                     }
                     self.refresh(false)?;
                 }
@@ -1448,7 +1697,11 @@ impl App {
                     self.set_url()?;
                 }
             }
-            Event::Quit => self.running = false,
+            Event::Quit => {
+                if self.can_exit() {
+                    self.running = false;
+                }
+            }
         }
         Ok(())
     }
@@ -1651,6 +1904,16 @@ mod tests {
         assert!(!t.loading);
     }
 
+    #[test]
+    fn changing_source_drops_the_preceding_session_address() {
+        let mut t = Tab {
+            url: "https://a.test/?temporary=x".into(),
+            session_url: Some("https://a.test/?temporary=x".into()),
+            ..Default::default()
+        };
+        t.source("https://a.test/".into());
+        assert!(t.session_url.is_none());
+    }
     #[test]
     fn blank_source_replaces_the_previous_origin() {
         let mut t = Tab {
