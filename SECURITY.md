@@ -1,6 +1,6 @@
 # TeaTab security and privacy
 
-This milestone is a development build. It is unsigned and has not undergone a formal security audit.
+TeaTab v0.2.0 is an unsigned early release. It has not undergone a formal security audit.
 
 ## Trust boundary
 
@@ -23,7 +23,7 @@ The normal profile also contains local, unencrypted TeaTab files. Anyone who can
 | File | Contents and deletion |
 |---|---|
 | `blocking.toml` | Filtering switch and up to 512 exact host exceptions, shared with v0.1.0. Counts stay in memory. |
-| `filter-options.toml` | Opt-in element hiding and list updates. The stable build ignores this separate file. |
+| `filter-options.toml` | Opt-in element hiding and list updates. The earlier v0.1.0 release ignores this separate file. |
 | `filter-lists.json` | Copied custom rules, optional subscriptions, update times and revision. Remove lists in the menu. Recovery preserves the damaged cache in a separate `filter-lists-*.bak` file. |
 | `settings.toml` | Memory policy, exact protected hostnames and privacy choices. No passwords. |
 | `history.toml` | Up to 256 unique recent titles and URLs, newest first. Pause, remove individual links or clear the list in History. Manage engine history separately in Settings. |

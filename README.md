@@ -38,22 +38,22 @@ Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the
 
 Click the plus to open a tab. Click its close button or middle-click the tab to close it. The top-right readout covers the TeaTab process and its descendants. See [measurement definitions](BENCHMARKS.md).
 
-## Ad filtering preview
+## Ad filtering
 
 TeaTab starts with [18 built-in rules](src/network_rules.txt) for selected third-party ads and trackers. Open **Ad filtering** in the three-dot menu to see how many requests the window blocked. Clear **Block ads and trackers** to turn filtering off across that window. Use **Allow on** to make an exception for the current host. Both changes apply to future requests. Reload a page to fetch anything already blocked.
 
 Normal windows save these choices for future launches. An exception covers the exact hostname across ports and web schemes. It excludes subdomains. Each private window starts with the defaults and forgets changes when closed. Counts reset on exit.
 
-The **v0.1.0 download** includes this starter filter. The following features are in development on the [Milestone 5 branch](https://github.com/kimo10000/TeaTab/tree/milestone-5).
+**New in v0.2.0** · Additional filters and the tab comparison are optional. To upgrade from v0.1.0, close TeaTab and run the new setup EXE. Your saved site exceptions and other profile data stay in place.
 
-### Additional filters in Milestone 5
+### Additional filters
 
 - Open **Ad filtering → Filter lists** in a normal window. Select **EasyList** or **EasyPrivacy** to download from easylist.to. Select a checked list to remove it. Choose **Update now** or opt into **Update every four days** while TeaTab is running.
 - **Import local list** copies a UTF-8 text file up to 2 MiB into this profile. Replace or remove the copy from the same menu. Your original stays untouched. If TeaTab cannot read a damaged cache, **Back up and reset lists** preserves a copy before resetting subscriptions.
 - **Hide matching elements** uses a limited set of simple class and ID rules such as `##.promo`. It runs after page load and can miss dynamic content. Only supported third-party requests are filtered. Full rule compatibility is outside this build.
 - Reopen the menu to check progress. Wait for loading to finish before reloading, including after turning filtering back on. Failed updates keep prior rules. Private windows use only the starter list.
 
-### Comparing tab retention in Milestone 5
+## Comparing tab retention
 
 Open the **RAM reading → Compare next-tab retention** in a normal window. Switch between existing tabs, then reopen the menu. A hit means a selected tab would still have been warm. Both simulations allow two background tabs. One favors recent use and the other learns which tabs you tend to visit next. Live suspension and unloading keep their existing policy. Turn the comparison off or close the window to erase the trial.
 
