@@ -24,11 +24,11 @@ Add-Type -Path "$PSScriptRoot\Fixture.cs"
 . "$PSScriptRoot/ProcessTree.ps1"
 $rows = [Collections.Generic.List[object]]::new()
 
-function Wait-Condition([scriptblock]$Condition, [string]$Label, [int]$Timeout = 30) {
+function Wait-Condition([scriptblock]$Condition, [string]$Label, [int]$Timeout = 30, [int]$PollMs = 100) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         if (& $Condition) { return }
-        Start-Sleep -Milliseconds 100
+        Start-Sleep -Milliseconds $PollMs
     } while ($timer.Elapsed.TotalSeconds -lt $Timeout)
     throw "Timeout waiting for $Label"
 }
@@ -366,8 +366,12 @@ try {
 Invoke-RetentionCheck
 . "$PSScriptRoot/Lists.ps1"
 Invoke-ListCheck
-if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/milestone-5') {
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6') {
     Invoke-LiveLists
+}
+. "$PSScriptRoot/ReleaseChecks.ps1"
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/milestone-6') {
+    Invoke-ReleaseCheck
 }
 Invoke-EverydayCheck
 Invoke-BookmarkCheck
@@ -426,4 +430,9 @@ Write-Host "Raw samples and results saved in $dir"
 if ($PublicSites) {
     . "$PSScriptRoot/PublicSites.ps1"
     Invoke-PublicSites
+}
+
+if ($StableTeaTab -and $env:GITHUB_REF -eq 'refs/heads/milestone-6') {
+    . "$PSScriptRoot/Startup.ps1"
+    Invoke-LaunchComparison
 }

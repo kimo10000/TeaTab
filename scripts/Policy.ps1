@@ -1,10 +1,12 @@
 # Loaded by Measure.ps1. The same isolated app driver is used for public cases.
 Add-Type -Path "$PSScriptRoot/WindowTest.cs"
 
-function Invoke-TestWindow([string]$Name,[string[]]$Arguments,[scriptblock]$Scenario,[string]$SharedProfile) {
+function Invoke-TestWindow([string]$Name,[string[]]$Arguments,[scriptblock]$Scenario,[string]$SharedProfile,[switch]$MeasureLaunch) {
     $profile = if ($SharedProfile) { $SharedProfile } else {
         Join-Path ([IO.Path]::GetTempPath()) ("TeaTab-test-" + [guid]::NewGuid().ToString('N'))
     }
+    $pollMs = if ($MeasureLaunch) {5} else {100}
+    $started = [Diagnostics.Stopwatch]::StartNew()
     $driver = [TeaWindow]::new($TeaTab, $profile, $Arguments)
     $proc = $driver.Browser
     $clean = $false
@@ -12,11 +14,14 @@ function Invoke-TestWindow([string]$Name,[string[]]$Arguments,[scriptblock]$Scen
         Wait-Condition {
             $proc.Refresh()
             if ($proc.HasExited) {throw "Unexpected $Name exit"}
-            $proc.MainWindowHandle -ne 0
-        } "$Name native window"
+            $proc.MainWindowHandle -ne 0 -and (!$MeasureLaunch -or $proc.MainWindowTitle -eq 'New tab — TeaTab')
+        } "$Name native window" 30 $pollMs
+        $started.Stop()
         $window = $proc.MainWindowHandle
         [TeaFixture]::Place($window)
-        & $Scenario $driver $proc $window
+        if ($MeasureLaunch) {
+            & $Scenario $driver $proc $window $started.Elapsed.TotalMilliseconds
+        } else { & $Scenario $driver $proc $window }
         $tracked = @{}
         foreach ($p in Get-Tree $proc.Id) { $tracked[$p.IDProcess]=$p.ElapsedTime }
         if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(15000) -or $proc.ExitCode -ne 0) {throw "Unclean $Name exit"}

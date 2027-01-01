@@ -19,7 +19,7 @@ function Invoke-Setup([string]$Exe, [string]$Options) {
 # Exercise a return to the published build on this branch only. Verify both
 # hashes before use, then remove its installation before the clean setup test.
 $stable=''
-if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/milestone-5') {
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6') {
     $release=Join-Path $box 'stable-setup.exe'
     $stable=Join-Path $box 'stable-browser.exe'
     $url='https://github.com/kimo10000/TeaTab/releases/download/v0.1.0/TeaTab-Setup.exe'
@@ -35,9 +35,20 @@ if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/miles
     Invoke-Setup "$folder/unins000.exe" ''
     if (Test-Path -LiteralPath $app) {throw 'Stable test setup was not removed'}
 }
-for ($pass=1; $pass -le 2; $pass++) {
+$desktop=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'TeaTab.lnk'
+$start=Join-Path ([Environment]::GetFolderPath('Programs')) 'TeaTab.lnk'
+for ($pass=1; $pass -le 4; $pass++) {
     $log = "$box/setup-$pass.log"
-    Invoke-Setup $setup ('/DIR="' + $folder + '" /LOG="' + $log + '"')
+    # The option creates missing links. It never removes an existing shortcut.
+    $tasks = @('/MERGETASKS="!desktopicon"','','/MERGETASKS="desktopicon"','/MERGETASKS="!desktopicon"')[$pass-1]
+    Invoke-Setup $setup ('/DIR="' + $folder + '" /LOG="' + $log + '" ' + $tasks)
+    if (!(Test-Path -LiteralPath $start) -or (Test-Path -LiteralPath $desktop) -ne ($pass -ge 3)) {
+        throw "Unexpected Start or desktop shortcut after setup pass $pass"
+    }
+    if ($pass -eq 3) { $shortcutHash = (Get-FileHash $desktop).Hash }
+    if ($pass -eq 4 -and (Get-FileHash $desktop).Hash -ne $shortcutHash) {
+        throw 'Existing shortcut changed on opt-out'
+    }
     if ((Get-FileHash $app).Hash -ne $hash -or !(Select-String -Path $log -SimpleMatch 'TeaTab detected WebView2.' -Quiet)) {
         throw 'Payload mismatch or unexpected runtime installation'
     }
@@ -50,11 +61,11 @@ for ($pass=1; $pass -le 2; $pass++) {
         Set-Content "$env:TEATAB_PROFILE_DIR/keep.txt" 'profile'
     }
 }
-if (!(Test-Path "$([Environment]::GetFolderPath('Programs'))/TeaTab.lnk")) {throw 'Start shortcut missing'}
-# All measurements and feature checks use the installed development build.
+Write-Host 'Desktop shortcut opt-out, remembered reinstall, opt-in and existing link preservation verified'
+# The timing comparison and profile compatibility check also use the pinned reference build.
 ./scripts/Measure.ps1 -TeaTab $app -CaptureWindow -ExerciseBudget -StableTeaTab $stable
 Invoke-Setup "$folder/unins000.exe" ''
-if ((Test-Path $app) -or !(Test-Path "$box/Test profile/keep.txt") -or (Test-Path "$([Environment]::GetFolderPath('Programs'))/TeaTab.lnk")) {
+if ((Test-Path $app) -or !(Test-Path "$box/Test profile/keep.txt") -or (Test-Path -LiteralPath $start) -or (Test-Path -LiteralPath $desktop)) {
     throw 'Uninstall did not remove only the program and shortcuts'
 }
 Write-Host 'Single EXE install, reinstall, installed browser checks and uninstall passed'

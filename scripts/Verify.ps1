@@ -56,3 +56,24 @@ if ((Get-PublicPair @($warm,$managed) 1).Valid -or (Get-PublicPair @($warm) 1).V
 $managed.Valid='True'
 if ((Get-PublicPair @($warm,$managed) 1).WarmMinusManagedMiB -ne 40) {throw 'Unexpected pair difference'}
 Write-Host 'Confirmed public tab returns and complete measurement pairs required'
+
+# Fixture observations validate aggregation only. Windows measurements use real launches.
+. "$PSScriptRoot/Startup.ps1"
+$temp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$null=New-Item -ItemType Directory -Path $temp
+try {
+$rows=foreach ($build in 'development','baseline') {
+    foreach ($profile in 'fresh','reopened') {
+        foreach ($i in 1..4) {
+          [pscustomobject]@{Build=$build; Version='0.0.0'; Profile=$profile; Pair=$i; WindowMs=$i; FirstPageMs=($i*9)}
+        }
+    }
+}
+Export-LaunchResults $rows $temp
+$s=Get-Content "$temp/startup.json" -Raw | ConvertFrom-Json
+if ($s.Count -ne 4 -or $s[0].MeanWindowMs -ne 2.5 -or $s[0].MeanFirstPageMs -ne 22.5) {throw 'Wrong aggregates'}
+$rejected=$false
+try { Export-LaunchResults $rows[1..15] $temp } catch {if ($_.Exception.Message -eq 'Incomplete or duplicate startup rounds') { $rejected=$true } else { throw }}
+if (!$rejected) {throw 'Accepted partial round'}
+Write-Host 'Verified startup summary and rejection of incomplete rounds'
+} finally { Remove-Item -Recurse -Force -LiteralPath $temp }
