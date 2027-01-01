@@ -500,6 +500,7 @@ pub struct App {
     pub trial: Option<crate::retention::Trial>,
     pub lists: crate::subscriptions::Service,
     pub updates: crate::updates::Checker,
+    pub install: crate::installer::Install,
     pub journal: Option<Journal>,
     pub transfers: Vec<downloads::Transfer>,
     session_warning: bool,
@@ -530,6 +531,13 @@ pub fn run() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        // The installer observes this marker and must never close a window.
+        // Hold it until the process exits, including any private file cleanup.
+        let _window_marker = windows::Win32::System::Threading::CreateMutexW(
+            None,
+            false,
+            w!("Local\\TeaTab.Browser.Running"),
+        )?;
         let private = std::env::args_os().any(|s| s == "--private");
         let temp = if private {
             Some(tools::PrivateDirectory::create()?)
@@ -661,7 +669,13 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
         };
         let (reading, resident) = memory::reading();
         policy.sample(resident, memory::physical());
+        let install = if private {
+            crate::installer::Install::default()
+        } else {
+            crate::installer::Install::init(&dir)
+        };
         let mut app = App {
+            install,
             hwnd,
             edit,
             font: HFONT::default(),
@@ -751,6 +765,9 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
             app.notify("This profile is busy or the session file is damaged. This window won’t save a session.");
         }
         app.save_session(false);
+        if !private && app.install.daily(&app.dir) {
+            app.check_update(true);
+        }
         let result = app.event_loop();
         if result.is_ok() {
             app.save_session(true);
@@ -760,6 +777,9 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
         app.tabs.clear();
         app.environment = None;
         app.canvas = None;
+        if result.is_ok() && !private && app.install.finish(&app.dir).is_err() {
+            app.notify("The update could not start. Reopen TeaTab and check for updates again.");
+        }
         let _ = DestroyWindow(hwnd);
         let _ = DeleteObject(app.font.into());
         result

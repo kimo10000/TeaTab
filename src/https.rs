@@ -1,7 +1,8 @@
-//! Bounded native GETs without credentials, cookies or redirects.
+//! Bounded native GETs without credentials, cookies or automatic redirects.
 use std::{
     ffi::c_void,
     io,
+    io::Write,
     ptr::null_mut,
     time::{Duration, Instant},
 };
@@ -61,10 +62,15 @@ pub fn filters(source: crate::lists::Source) -> io::Result<String> {
     fetch(w!("easylist.to"), path, crate::lists::MAX_DOWNLOAD)
 }
 
-// The only call sites above provide static HTTPS origins and paths.
-fn fetch(server: PCWSTR, path: PCWSTR, maximum: usize) -> io::Result<String> {
-    let started = Instant::now();
-    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+// All host names are literals. Only downloads may use a validated redirect.
+struct Response {
+    request: Handle,
+    _host: Handle,
+    _session: Handle,
+    status: u32,
+}
+
+fn send(server: PCWSTR, path: PCWSTR) -> io::Result<Response> {
     unsafe {
         let session = Handle::new(WinHttpOpen(
             w!("TeaTab Windows"),
@@ -97,40 +103,99 @@ fn fetch(server: PCWSTR, path: PCWSTR, maximum: usize) -> io::Result<String> {
         .map_err(io::Error::other)?;
         WinHttpSendRequest(request.0, None, None, 0, 0, 0).map_err(io::Error::other)?;
         WinHttpReceiveResponse(request.0, null_mut()).map_err(io::Error::other)?;
-        if request
+        let status = request
             .number(WINHTTP_QUERY_STATUS_CODE)
-            .map_err(io::Error::other)?
-            != 200
-        {
-            return Err(invalid());
-        }
-        let length = request
-            .number(WINHTTP_QUERY_CONTENT_LENGTH)
-            .ok()
-            .map(|n| n as usize);
-        if length.is_some_and(|n| n > maximum) {
-            return Err(invalid());
-        }
-        let mut bytes = Vec::new();
-        let mut buf = [0u8; 32768];
-        loop {
-            if started.elapsed() > Duration::from_secs(60) {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            let mut n = 0;
-            WinHttpReadData(request.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut n)
-                .map_err(io::Error::other)?;
-            if n == 0 {
-                break;
-            }
-            if bytes.len() + n as usize > maximum {
-                return Err(invalid());
-            }
-            bytes.extend_from_slice(&buf[..n as usize]);
-        }
-        if length.is_some_and(|n| n != bytes.len()) {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
-        String::from_utf8(bytes).map_err(|_| invalid())
+            .map_err(io::Error::other)?;
+        Ok(Response {
+            request,
+            _host: host,
+            _session: session,
+            status,
+        })
     }
+}
+
+fn invalid() -> io::Error {
+    io::ErrorKind::InvalidData.into()
+}
+
+fn read(
+    response: Response,
+    maximum: usize,
+    mut output: impl Write,
+    started: Instant,
+) -> io::Result<()> {
+    if response.status != 200 {
+        return Err(invalid());
+    }
+    let request = &response.request;
+    let length = request
+        .number(WINHTTP_QUERY_CONTENT_LENGTH)
+        .ok()
+        .map(|n| n as usize);
+    if length.is_some_and(|n| n > maximum) {
+        return Err(invalid());
+    }
+    let mut total = 0;
+    let mut buf = [0u8; 32768];
+    loop {
+        if started.elapsed() > Duration::from_secs(60) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let mut n = 0;
+        unsafe { WinHttpReadData(request.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut n) }
+            .map_err(io::Error::other)?;
+        if n == 0 {
+            break;
+        }
+        total += n as usize;
+        if total > maximum {
+            return Err(invalid());
+        }
+        output.write_all(&buf[..n as usize])?;
+    }
+    if length.is_some_and(|n| n != total) {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(())
+}
+
+fn fetch(server: PCWSTR, path: PCWSTR, maximum: usize) -> io::Result<String> {
+    let started = Instant::now();
+    let mut bytes = Vec::new();
+    read(send(server, path)?, maximum, &mut bytes, started)?;
+    String::from_utf8(bytes).map_err(|_| invalid())
+}
+
+pub fn installer(offer: crate::updates::Offer, file: &mut std::fs::File) -> io::Result<()> {
+    let started = Instant::now();
+    let path = offer.asset();
+    let resource = windows::core::HSTRING::from(
+        path.strip_prefix("https://github.com")
+            .ok_or_else(invalid)?,
+    );
+    let mut response = send(w!("github.com"), PCWSTR(resource.as_ptr()))?;
+    if matches!(response.status, 302 | 303 | 307 | 308) {
+        let mut buffer = [0u16; 8400];
+        let mut len = size_of_val(&buffer) as u32;
+        unsafe {
+            WinHttpQueryHeaders(
+                response.request.0,
+                WINHTTP_QUERY_LOCATION,
+                PCWSTR::null(),
+                Some(buffer.as_mut_ptr().cast()),
+                &mut len,
+                null_mut(),
+            )
+        }
+        .map_err(io::Error::other)?;
+        let location = String::from_utf16(&buffer[..len as usize / 2]).map_err(|_| invalid())?;
+        let path =
+            windows::core::HSTRING::from(crate::updates::redirect(&location).ok_or_else(invalid)?);
+        response = send(
+            w!("release-assets.githubusercontent.com"),
+            PCWSTR(path.as_ptr()),
+        )?;
+    }
+    read(response, offer.size as usize, file, started)
 }

@@ -1,6 +1,6 @@
-//! User-initiated stable release discovery. Only a numeric version survives
-//! validation. The browser never executes a file or follows a metadata link.
-use serde::Deserialize;
+//! Discard every server-supplied link. Only a canonical version, size and
+//! optional SHA-256 survive. Download and publisher checks live in installer.
+use serde::{Deserialize, Serialize};
 use std::{
     cmp::Ordering,
     fmt, io,
@@ -25,6 +25,7 @@ struct Asset {
     state: String,
     size: u64,
     browser_download_url: String,
+    digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -37,7 +38,7 @@ impl fmt::Display for Version {
 }
 
 impl Version {
-    fn parse(text: &str) -> Option<Self> {
+    pub fn parse(text: &str) -> Option<Self> {
         let mut fields = text.split('.');
         let v = Version(
             fields.next()?.parse().ok()?,
@@ -56,6 +57,9 @@ impl Version {
             order => order,
         })
     }
+    pub fn newer(self) -> bool {
+        self.compare(INSTALLED) == Some(Ordering::Greater)
+    }
     pub fn message(self) -> String {
         let summary = match self.compare(INSTALLED) {
             Some(Ordering::Greater) => "An update is available.",
@@ -69,7 +73,53 @@ impl Version {
     }
 }
 
-fn validate(body: &str) -> Option<Version> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Offer {
+    pub version: Version,
+    pub size: u64,
+    pub digest: Option<[u8; 32]>,
+}
+
+impl Offer {
+    pub fn installable(self) -> bool {
+        self.version.newer() && self.digest.is_some()
+    }
+
+    pub fn matches(self, bytes: u64, sha256: [u8; 32]) -> bool {
+        self.installable() && bytes == self.size && Some(sha256) == self.digest
+    }
+
+    pub fn asset(self) -> String {
+        format!(
+            "https://github.com/kimo10000/TeaTab/releases/download/v{}/TeaTab-Setup.exe",
+            self.version
+        )
+    }
+}
+
+fn sha256(value: &str) -> Option<[u8; 32]> {
+    let hex = value.strip_prefix("sha256:")?;
+    if hex.len() != 64 || !hex.is_ascii() {
+        return None;
+    }
+    let mut bytes = [0; 32];
+    for (i, out) in bytes.iter_mut().enumerate() {
+        *out = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    hex.bytes().all(|b| b.is_ascii_hexdigit()).then_some(bytes)
+}
+
+// Follow one GitHub asset redirect only. Never reuse this for metadata or lists.
+pub fn redirect(location: &str) -> Option<&str> {
+    let path = location.strip_prefix("https://release-assets.githubusercontent.com")?;
+    (path.starts_with("/github-production-release-asset/")
+        && path.len() <= 8192
+        && path.bytes().all(|b| b.is_ascii_graphic())
+        && !path.contains(['#', '\\']))
+    .then_some(path)
+}
+
+fn validate(body: &str) -> Option<Offer> {
     if body.len() > MAX_METADATA {
         return None;
     }
@@ -84,17 +134,24 @@ fn validate(body: &str) -> Option<Version> {
         || asset.name != "TeaTab-Setup.exe"
         || asset.state != "uploaded"
         || !(1..=256 * 1024 * 1024).contains(&asset.size)
-        || asset.browser_download_url != format!("{RELEASES}/download/v{version}/TeaTab-Setup.exe")
     {
         return None;
     }
-    Some(version)
+    let offer = Offer {
+        version,
+        size: asset.size,
+        digest: asset.digest.as_deref().and_then(sha256),
+    };
+    if asset.browser_download_url != offer.asset() {
+        return None;
+    }
+    Some(offer)
 }
 
 #[derive(Default)]
 pub struct Checker {
-    pending: Option<Receiver<Option<Version>>>,
-    pub latest: Option<Version>,
+    pending: Option<Receiver<Option<Offer>>>,
+    pub latest: Option<Offer>,
     pub failed: bool,
 }
 
@@ -140,6 +197,39 @@ impl Checker {
     }
 }
 
+const SETTINGS: &str = "app-updates.toml";
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Policy {
+    pub automatic: bool,
+    last_attempt: u64,
+}
+
+impl Policy {
+    pub fn read(dir: &std::path::Path) -> io::Result<Self> {
+        Ok(crate::profile::read(dir, SETTINGS)?.unwrap_or_default())
+    }
+
+    // Never replace an unreadable file or another window's preference.
+    pub fn change(&mut self, dir: &std::path::Path, automatic: bool, now: u64) -> io::Result<()> {
+        let _lock = crate::profile::lock(dir, "app-updates.lock")?;
+        if *self != Self::read(dir)? {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        let next = Self {
+            automatic,
+            last_attempt: now,
+        };
+        crate::profile::write(dir, SETTINGS, &next)?;
+        *self = next;
+        Ok(())
+    }
+
+    pub fn due(&self, now: u64) -> bool {
+        self.automatic && now.saturating_sub(self.last_attempt) >= 86400
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,7 +242,7 @@ mod tests {
     }
     #[test]
     fn use_numeric_order_and_never_offer_a_downgrade() {
-        let v = validate(&fixture().to_string()).unwrap();
+        let v = validate(&fixture().to_string()).unwrap().version;
         assert_eq!(v.compare("0.9.12"), Some(Ordering::Greater));
         assert_eq!(v.compare("0.10.2"), Some(Ordering::Equal));
         assert_eq!(v.compare("0.10.2-dev"), Some(Ordering::Greater));
@@ -221,7 +311,7 @@ mod tests {
         assert!(c.begin(false, || Ok(fixture().to_string())));
         assert!(!c.begin(false, || panic!("duplicate lookup")));
         finish(&mut c);
-        assert_eq!(c.latest, Some(Version(0, 10, 2)));
+        assert_eq!(c.latest.unwrap().version, Version(0, 10, 2));
         for err in [
             io::ErrorKind::TimedOut,
             io::ErrorKind::ConnectionReset,
@@ -237,5 +327,72 @@ mod tests {
         assert!(c.begin(false, || Ok(fixture().to_string())));
         finish(&mut c);
         assert!(!c.failed && c.latest.is_some());
+    }
+
+    #[test]
+    fn a_download_requires_a_newer_release_and_the_exact_size_and_digest() {
+        let mut data = fixture();
+        let offer = validate(&data.to_string()).unwrap();
+        assert!(!offer.installable());
+        assert!(offer.asset().ends_with("/v0.10.2/TeaTab-Setup.exe"));
+        for bad in [
+            "",
+            "sha256:",
+            "sha512:00",
+            &format!("sha256:{}", "zz".repeat(32)),
+            &format!("sha256:{}", "+0".repeat(32)),
+        ] {
+            data["assets"][0]["digest"] = json!(bad);
+            assert!(!validate(&data.to_string()).unwrap().installable());
+        }
+        data["assets"][0]["digest"] = json!(format!("sha256:{}", "ab".repeat(32)));
+        let mut offer = validate(&data.to_string()).unwrap();
+        assert!(offer.matches(5000000, [0xab; 32]));
+        assert!(!offer.matches(5000001, [0xab; 32]));
+        assert!(!offer.matches(5000000, [0xac; 32]));
+        offer.version = Version(0, 0, 1);
+        assert!(!offer.matches(5000000, [0xab; 32]));
+    }
+    #[test]
+    fn redirects_have_one_exact_origin_and_asset_path() {
+        let host = "https://release-assets.githubusercontent.com";
+        let path = "/github-production-release-asset/123/abc?sig=%2F";
+        assert_eq!(redirect(&format!("{host}{path}")), Some(path));
+        for bad in [
+            format!("{host}.example.org{path}"),
+            format!("{host}@evil.invalid{path}"),
+            format!("{host}/other"),
+            format!("{host}{path}#frag"),
+            format!("{host}{path}\\path"),
+            format!("{host}{path}\n"),
+            format!("{host}{path}{}", "0".repeat(8200)),
+            format!("http://release-assets.githubusercontent.com{path}"),
+        ] {
+            assert!(redirect(&bad).is_none());
+        }
+    }
+    #[test]
+    fn scheduling_requires_consent_and_rejects_stale_writes() {
+        let dir = std::env::temp_dir().join(format!(
+            "teatab-settings-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let mut a = Policy::read(&dir).unwrap();
+        let mut b = a.clone();
+        assert!(!a.due(200000));
+        a.change(&dir, true, 100000).unwrap();
+        assert!(!a.due(99999) && !a.due(186399) && a.due(186400));
+        assert!(b.change(&dir, true, 200000).is_err());
+        assert_eq!(a, Policy::read(&dir).unwrap());
+        a.change(&dir, false, 186400).unwrap();
+        assert!(!a.due(u64::MAX));
+        std::fs::write(dir.join(SETTINGS), "broken").unwrap();
+        assert!(a.change(&dir, true, 333333).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.join(SETTINGS)).unwrap(),
+            "broken"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

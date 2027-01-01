@@ -211,12 +211,51 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn check_update(&mut self, automatic: bool) {
+        if !self.install.busy()
+            && !self.install.staged()
+            && self
+                .updates
+                .begin(self.private, crate::https::latest_release)
+        {
+            self.install.automatic_check = automatic;
+            trace_state(0, "update check started");
+        }
+    }
+
+    fn offer_install(&mut self, offer: crate::updates::Offer, automatic: bool) {
+        if !self.install.available || !offer.installable() {
+            return;
+        }
+        if automatic {
+            if !self.install.policy.automatic { return; }
+        } else if !self.confirm(&format!(
+            "Installed   {}\nLatest stable   {}\n\nDownload this update and install it when you close TeaTab? You can cancel in TeaTab updates before closing.",
+            crate::updates::INSTALLED,offer.version)) {return;}
+        self.install.start(offer, automatic);
+        trace_state(0, "update download started");
+    }
+
     pub(super) fn report_update(&mut self) -> Result<()> {
+        if self.install.poll() {
+            if self.install.failed {
+                trace_state(0, "update verification failed");
+                if !self.install.automatic_check {
+                    self.notify("TeaTab could not download or verify the signed update. Your installation is unchanged.");
+                }
+            } else {
+                trace_state(0, "update ready");
+            }
+        }
         if !self.updates.poll() {
             return Ok(());
         }
-        let Some(version) = self.updates.latest else {
+        let automatic = self.install.automatic_check;
+        let Some(offer) = self.updates.latest else {
             trace_state(0, "update check failed");
+            if automatic {
+                return Ok(());
+            }
             unsafe {
                 MessageBoxW(
                     Some(self.hwnd),
@@ -228,6 +267,11 @@ impl App {
             return Ok(());
         };
         trace_state(0, "update check complete");
+        if automatic || (self.install.available && offer.installable()) {
+            self.offer_install(offer, automatic);
+            return Ok(());
+        }
+        let version = offer.version;
         let open = unsafe {
             MessageBoxW(
                 Some(self.hwnd),
@@ -295,17 +339,29 @@ impl App {
                     trace_state(0, "permissions reset");
                 }
                 _ if self.private => return Ok(()),
-                Tool::CheckUpdates => {
-                    if self
-                        .updates
-                        .begin(self.private, crate::https::latest_release)
-                    {
-                        trace_state(0, "update check started");
+                Tool::CheckUpdates => self.check_update(false),
+                Tool::AutoInstall => {
+                    if self.install.policy.automatic || self.confirm("Check GitHub at startup up to once a day and install verified updates when TeaTab closes? A check will run now.") {
+                        if self.install.toggle(&self.dir).is_err() {
+                            self.notify("Could not change the update setting. Another window may have changed it.");
+                        } else if self.install.policy.automatic {
+                            self.check_update(true);
+                        }
                     }
+                }
+                Tool::InstallUpdate => {
+                    if let Some(offer)=self.updates.latest {
+                        self.install.automatic_check=false;
+                        self.offer_install(offer,false);
+                    }
+                }
+                Tool::CancelUpdate => {
+                    self.install.cancel();
+                    trace_state(0,"update cancelled");
                 }
                 Tool::ReleasePage => {
                     if let Some(v) = self.updates.latest {
-                        self.new_tab(Some(v.page()))?;
+                        self.new_tab(Some(v.version.page()))?;
                     }
                 }
                 Tool::Subscription(source) => {

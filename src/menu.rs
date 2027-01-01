@@ -394,6 +394,9 @@ pub const INLINE_FILTER_HOST: usize = 80;
 pub enum Tool {
     Subscription(crate::lists::Source),
     CheckUpdates,
+    InstallUpdate,
+    CancelUpdate,
+    AutoInstall,
     ReleasePage,
     ImportList,
     RecoverList,
@@ -608,11 +611,41 @@ pub fn tools(app: &App) -> Result<Option<Tool>> {
             0,
             &format!("Installed   {}", crate::updates::INSTALLED),
         )?;
-        if app.updates.busy() {
+        if app.install.available {
+            updates.action(
+                &mut items,
+                "&Automatically update on exit",
+                Tool::AutoInstall,
+                app.install.policy.automatic,
+            )?;
+        }
+        if app.install.busy() || app.install.staged() {
+            updates.add(
+                MF_GRAYED,
+                0,
+                if app.install.staged() {
+                    "Verified · installs on exit"
+                } else {
+                    "Downloading and verifying…"
+                },
+            )?;
+            updates.action(
+                &mut items,
+                "Cancel &pending update",
+                Tool::CancelUpdate,
+                false,
+            )?;
+        } else if app.updates.busy() {
             updates.add(MF_GRAYED, 0, "Checking GitHub…")?;
         } else {
-            if let Some(version) = app.updates.latest {
-                updates.add(MF_GRAYED, 0, &format!("Latest stable   {version}"))?;
+            if app.install.failed {
+                updates.add(MF_GRAYED, 0, "Update incomplete · check again")?;
+            }
+            if let Some(offer) = app.updates.latest {
+                updates.add(MF_GRAYED, 0, &format!("Latest stable   {}", offer.version))?;
+                if app.install.available && offer.installable() {
+                    updates.action(&mut items, "&Install on exit…", Tool::InstallUpdate, false)?;
+                }
                 updates.action(
                     &mut items,
                     "View &release on GitHub",

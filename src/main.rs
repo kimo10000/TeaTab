@@ -8,6 +8,8 @@ mod bookmarks;
 mod budget;
 #[cfg(windows)]
 mod https;
+#[cfg(windows)]
+mod installer;
 #[cfg(any(windows, test))]
 mod lifecycle;
 #[cfg(any(windows, test))]

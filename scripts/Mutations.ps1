@@ -12,6 +12,11 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('updates.rs','&& bytes == self.size', '&& bytes != self.size', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),
+        @('updates.rs','Some(sha256) == self.digest', 'Some(sha256) != self.digest', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),
+        @('updates.rs','self.version.newer() &&', 'true &&', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),
+        @('updates.rs','self.automatic &&', 'true &&', 'updates::tests::scheduling_requires_consent_and_rejects_stale_writes'),
+        @('updates.rs','path.starts_with(', 'path.contains(', 'updates::tests::redirects_have_one_exact_origin_and_asset_path'),
         @('private_dir.rs','.chain([500; 14])', '.chain([500; 0])', 'private_dir::tests::a_delayed_runtime_release_is_retried_without_delaying_normal_exits'),
         @('updates.rs','private || self.busy()', 'self.busy()', 'updates::tests::manual_checks_are_single_flight_and_handle_failed_retries'),
         @('updates.rs','match self.cmp(&local)', 'match local.cmp(&self)', 'updates::tests::use_numeric_order_and_never_offer_a_downgrade'),
