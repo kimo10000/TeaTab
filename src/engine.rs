@@ -86,6 +86,7 @@ pub struct Page {
     pub controller: Controller,
     pub web: ICoreWebView2,
     activity: Rc<Activity>,
+    pub filtering: bool,
     closed: bool,
 }
 
@@ -108,10 +109,12 @@ impl Page {
         private: bool,
         passwords: bool,
         grants: Rc<Grants>,
+        blocker: Rc<crate::blocking::Blocker>,
     ) -> Result<Self> {
         unsafe {
             let web = controller.CoreWebView2()?;
-            let page = Self {
+            let mut page = Self {
+                filtering: false,
                 controller,
                 web,
                 activity: Rc::default(),
@@ -146,6 +149,8 @@ impl Page {
             // request from the start, even in Performance mode.
             if page.activity.install(web).is_err() {
                 page.activity.block();
+            } else {
+                page.filtering = crate::filtering::install(web, blocker).is_ok();
             }
             let mut token = 0;
             web.cast::<ICoreWebView2_18>()?

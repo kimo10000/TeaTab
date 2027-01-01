@@ -34,6 +34,49 @@ impl App {
     pub fn pending(&self) -> Option<&Snapshot> {
         self.journal.as_ref()?.pending.as_ref()
     }
+    pub fn filter_host(&self) -> Option<String> {
+        crate::sites::host(&self.current_bookmark()?.url)
+    }
+    fn set_filter(&self, site: Option<String>) -> Result<()> {
+        let current = self.blocker.config();
+        let mut next = current.clone();
+        let state = if let Some(host) = site {
+            if host.len() > menu::INLINE_FILTER_HOST {
+                let action = if current.exceptions.contains(&host) {
+                    "Remove the filter exception for this host?"
+                } else {
+                    "Allow ads and trackers on this host?"
+                };
+                if !self.confirm(&format!("{action}\n\n{host}")) {
+                    return Ok(());
+                }
+            }
+            if self.filter_host().as_ref() != Some(&host) {
+                return Ok(());
+            }
+            next.toggle_site(host);
+            "filter exception changed"
+        } else {
+            next.disabled = !current.disabled;
+            if next.disabled {
+                "filtering disabled"
+            } else {
+                "filtering enabled"
+            }
+        };
+        if !next.valid() {
+            self.notify(
+                "Could not save this site. TeaTab supports up to 512 exact host exceptions.",
+            );
+            return Ok(());
+        }
+        if !self.private {
+            profile::save_filtering(&self.dir, &current, &next)?;
+        }
+        self.blocker.configure(next);
+        trace_state(0, state);
+        Ok(())
+    }
     pub fn page_origin(&self) -> Option<String> {
         permissions::origin(&self.current_bookmark()?.url)
     }
@@ -182,6 +225,8 @@ impl App {
                         .arg("--private")
                         .spawn()?;
                 }
+                Tool::ToggleFiltering => self.set_filter(None)?,
+                Tool::FilterException(host) => self.set_filter(Some(host))?,
                 Tool::Downloads => choice = menu::downloads(self)?,
                 Tool::BrowserDownloads => {
                     if let Some(page) = &self.tabs[self.active].page {

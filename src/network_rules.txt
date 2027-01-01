@@ -1,0 +1,19 @@
+! TeaTab starter network rules. Only third-party resources are eligible.
+||doubleclick.net^$third-party
+||googlesyndication.com^$third-party
+||googleadservices.com^$third-party
+||adservice.google.com^$third-party
+||amazon-adsystem.com^$third-party
+||adsrvr.org^$third-party
+||adnxs.com^$third-party
+||pubmatic.com^$third-party
+||criteo.com^$third-party
+||taboola.com^$third-party
+||outbrain.com^$third-party
+||google-analytics.com^$third-party
+||analytics.google.com^$third-party
+||bat.bing.com^$third-party
+||scorecardresearch.com^$third-party
+||static.hotjar.com^$third-party
+||connect.facebook.net/*/fbevents.js^$script,third-party
+/pagead/js/adsbygoogle.js^$script,third-party

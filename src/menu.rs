@@ -363,7 +363,11 @@ fn choose<T>(app: &App, root: &Menu, mut items: Vec<T>, right: f32) -> Result<Op
     }
 }
 
+pub const INLINE_FILTER_HOST: usize = 80;
+
 pub enum Tool {
+    ToggleFiltering,
+    FilterException(String),
     Private,
     History,
     Downloads,
@@ -416,6 +420,41 @@ pub fn tools(app: &App) -> Result<Option<Tool>> {
     }
     root.action(&mut items, "&Downloads\tCtrl+J", Tool::Downloads, false)?;
     root.add(MF_SEPARATOR, 0, "")?;
+    let shield = Menu::new()?;
+    let config = app.blocker.config();
+    shield.add(
+        MF_GRAYED,
+        0,
+        &format!("{} blocked in this window", app.blocker.total()),
+    )?;
+    if app.tabs[app.active]
+        .page
+        .as_ref()
+        .is_some_and(|p| !p.filtering)
+    {
+        shield.add(MF_GRAYED, 0, "Filtering unavailable in this tab")?;
+    }
+    shield.action(
+        &mut items,
+        "&Block ads and trackers",
+        Tool::ToggleFiltering,
+        !config.disabled,
+    )?;
+    if let Some(host) = app.filter_host() {
+        let label = if host.len() > INLINE_FILTER_HOST {
+            "&Allow on this site…".to_string()
+        } else {
+            format!("&Allow on {}", host.replace('&', "&&"))
+        };
+        shield.action(
+            &mut items,
+            &label,
+            Tool::FilterException(host.clone()),
+            config.exceptions.contains(&host),
+        )?;
+    }
+    shield.add(MF_GRAYED, 0, "Reload to apply changes to this page")?;
+    root.submenu("Ad &filtering", shield)?;
     let grants = Menu::new()?;
     if let Some(key) = app.page_origin().filter(|k| k.len() <= 92) {
         grants.add(MF_GRAYED, 0, &key.replace('&', "&&"))?;
