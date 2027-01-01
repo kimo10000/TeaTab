@@ -7,7 +7,8 @@ $out = Join-Path $root 'target/setup'
 $null = New-Item -ItemType Directory -Path $out -Force
 $app = Join-Path $root 'target/release/TeaTab.exe'
 $version = (Get-Item $app).VersionInfo.ProductVersion
-if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {throw 'Unexpected application version'}
+if ($version -notmatch '^(\d+\.\d+\.\d+)(?:-dev)?$') {throw 'Unexpected application version'}
+$numericVersion = $Matches[1]
 # Fail packaging if a local build accidentally requires a companion runtime DLL.
 $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio/Installer/vswhere.exe'
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -26,6 +27,6 @@ if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',
 }
 $compiler = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6/ISCC.exe'
 if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
-& $compiler /Qp "/DTeaTabVersion=$version" "$PSScriptRoot/setup/TeaTab.iss"
+& $compiler /Qp "/DTeaTabVersion=$version" "/DTeaTabNumericVersion=$numericVersion" "$PSScriptRoot/setup/TeaTab.iss"
 if ($LASTEXITCODE) {throw "Installer build failed ($LASTEXITCODE)"}
 Get-FileHash "$out/TeaTab-Setup.exe","$root/target/release/TeaTab.exe"

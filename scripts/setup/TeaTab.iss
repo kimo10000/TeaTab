@@ -3,6 +3,15 @@ AppId=TeaTab.Browser
 AppName=TeaTab
 AppVersion={#TeaTabVersion}
 AppPublisher=TeaTab
+AppPublisherURL=https://github.com/kimo10000/TeaTab
+AppUpdatesURL=https://github.com/kimo10000/TeaTab/releases/latest
+AppSupportURL=https://github.com/kimo10000/TeaTab/issues
+VersionInfoVersion={#TeaTabNumericVersion}
+VersionInfoProductVersion={#TeaTabNumericVersion}
+VersionInfoDescription=TeaTab Setup
+UninstallDisplayName=TeaTab {#TeaTabVersion}
+UsePreviousTasks=yes
+DisableReadyPage=yes
 DefaultDirName={localappdata}\Programs\TeaTab
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -22,6 +31,9 @@ RestartApplications=no
 [Messages]
 WelcomeLabel2=This will install TeaTab for your Windows account.%n%nIf the Microsoft Edge WebView2 runtime is missing, setup will download and install it automatically. An internet connection is needed in that case.
 
+[Tasks]
+Name: desktopicon; Description: "Create a &desktop shortcut if missing"
+
 [Files]
 Source: "..\..\assets\adblock-notice.txt"; DestDir: "{app}\Notices"; Flags: ignoreversion
 Source: "..\..\target\release\TeaTab.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -29,7 +41,7 @@ Source: "..\..\target\setup\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
 
 [Icons]
 Name: "{userprograms}\TeaTab"; Filename: "{app}\TeaTab.exe"
-Name: "{userdesktop}\TeaTab"; Filename: "{app}\TeaTab.exe"
+Name: "{userdesktop}\TeaTab"; Filename: "{app}\TeaTab.exe"; Tasks: desktopicon; Check: not FileExists(ExpandConstant('{userdesktop}\TeaTab.lnk'))
 
 [Run]
 Filename: "{app}\TeaTab.exe"; Description: "Open TeaTab"; Flags: nowait postinstall skipifsilent

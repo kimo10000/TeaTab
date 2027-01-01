@@ -1,6 +1,6 @@
 # TeaTab development
 
-Current work covers Milestone 5 only. Read [principles](principles.md), [goals](goals.md) and [research](research.md) before changing the project. Record decisions and reasons on those pages. Keep them concise.
+Current work covers Milestone 6 only. Read [principles](principles.md), [goals](goals.md) and [research](research.md) before changing the project. Record decisions and reasons on those pages. Keep them concise.
 
 Trace the affected path and its history. Plan changes by milestone. Distinguish live components from test fixtures. Reproduce bugs with tests first. Check the running Windows application, update the action map in TESTING.md, compare performance where relevant and obtain an independent review.
 

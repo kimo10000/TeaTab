@@ -1,11 +1,15 @@
 # TeaTab goals
 
-## 2027-01-01 · Milestone 5
+## 2027-01-01 · Milestone 6
 
-- Compare a bounded transition model with least recently used (LRU) retention on actual tab selections. Count warm returns for identical capacities. Exercise traces where either method wins. Keep the experiment optional, local and separate from live eviction until representative evidence favors a change.
-- Continue filtering work from Milestone 4. Support EasyList, EasyPrivacy, a local list, opt-in updates and simple cosmetic filtering. Protect saved choices against failed updates. Keep private sessions independent.
-- Test the installed browser, including startup filtering, recovery and private isolation. Measure process memory and page loads with full lists. Broader compatibility and realistic switch traces remain open.
-- Publish the reviewed merge as v0.2.0 using the one-EXE install path. Keep the application updater and code signing in Milestone 6.
+- Keep installation to one EXE. Make the desktop shortcut optional, remember that choice and preserve profiles during upgrades and removal.
+- Begin app updates with an explicit check in a normal window. Display both versions and ask before opening the official release page. Defer automatic installation until publisher signing and update verification are in place.
+- Compare launch and first-page timing across fresh and reopened test profiles. Expand beyond the two TeaTab builds and existing Edge workloads in later rounds.
+- Outstanding work includes a signing identity and release process, installer verification and recovery for in-app updates, broader browser benchmarks, compatibility testing and final release review.
+
+## 2027-01-01 · Milestone 5 accepted
+
+[Pull request 5](https://github.com/kimo10000/TeaTab/pull/5) added opt-in list updates, imported filters, limited element hiding and a local retention trial. The [Windows comparison](https://github.com/kimo10000/TeaTab/actions/runs/53161713760) recorded one win per policy. Live eviction remains LRU. Preserve the shared v0.1.0 filter settings format.
 
 ## 2027-01-01 · Milestone 4 accepted
 
