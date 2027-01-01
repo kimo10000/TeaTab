@@ -19,7 +19,7 @@ if ($source.IndexOf('a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)') -lt 0 -or
 }
 $adapters = @(Get-ChildItem "$root/src" -Filter *.rs -Recurse | Select-String -SimpleMatch '.SetResponse(')
 if ($adapters.Count -ne 1 -or $adapters[0].Filename -ne 'filtering.rs' -or
-    !$source.Contains('RequestedSourceKind(&mut source)') -or !$source.Contains('page.activity.install(web)')) {
+    !$source.Contains('RequestedSourceKind(&mut source)') -or !$source.Contains('guard.request(args)') -or !$source.Contains('page.activity.install(web, blocker)')) {
     throw 'Keep response handling isolated and retain source classification and unload protection'
 }
 Write-Host 'Decision pages and direct WebView2 configuration verified'

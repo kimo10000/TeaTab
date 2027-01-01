@@ -12,6 +12,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('navigation.rs','self.initial_done.set(true);','self.initial_done.set(false);','navigation::tests::initial_subrequests_can_use_only_the_first_pending_document_get'),
         @('blocking.rs','self.settings.borrow().exceptions.contains(&host)','false','blocking::tests::disabled_and_excepted_sites_do_not_load_the_engine'),
         @('blocking.rs','!self.settings.borrow().disabled','true','blocking::tests::disabled_and_excepted_sites_do_not_load_the_engine'),
         @('blocking.rs','block && respond()','block','blocking::tests::malformed_sources_and_failed_interception_never_count_as_blocked'),

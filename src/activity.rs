@@ -33,6 +33,7 @@ impl Activity {
     }
 
     pub fn completed(&self, ok: bool) {
+        self.pending_get.complete();
         self.success.set(ok && self.started.get());
     }
 
@@ -82,23 +83,13 @@ impl Activity {
         Ok(())
     }
 
-    pub fn install(self: &Rc<Self>, web: &ICoreWebView2) -> Result<()> {
+    pub fn install(
+        self: &Rc<Self>,
+        web: &ICoreWebView2,
+        blocker: Rc<crate::blocking::Blocker>,
+    ) -> Result<bool> {
         unsafe {
             let mut token = 0;
-            let guard = self.clone();
-            web.add_WebResourceRequested(
-                &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
-                    if args
-                        .as_ref()
-                        .is_none_or(|args| guard.request(args).is_err())
-                    {
-                        guard.pending_get.observe("", "");
-                        guard.block();
-                    }
-                    Ok(())
-                })),
-                &mut token,
-            )?;
             let filters = web.cast::<ICoreWebView2_22>()?;
             for kind in [
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
@@ -117,6 +108,41 @@ impl Activity {
                 )?;
             }
 
+            // One callback guarantees the unload guard sees the untouched request first.
+            let enabled = crate::filtering::register(&filters).is_ok();
+            let guard = self.clone();
+            web.add_WebResourceRequested(
+                &WebResourceRequestedEventHandler::create(Box::new(move |sender, args| {
+                    if args
+                        .as_ref()
+                        .is_none_or(|args| guard.request(args).is_err())
+                    {
+                        guard.pending_get.observe("", "");
+                        guard.block();
+                    } else if enabled
+                        && blocker.enabled()
+                        && let (Some(web), Some(args)) = (sender, args)
+                    {
+                        match crate::filtering::filter(&web, &args, &blocker, &guard.pending_get) {
+                            Ok(true) => crate::app::trace_state(0, "request blocked"),
+                            Ok(false) => (),
+                            Err(_) => crate::app::trace_state(0, "filter metadata unavailable"),
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            if self.install_vetoes(web).is_err() {
+                self.block();
+            }
+            Ok(enabled)
+        }
+    }
+
+    fn install_vetoes(self: &Rc<Self>, web: &ICoreWebView2) -> Result<()> {
+        unsafe {
+            let mut token = 0;
             let observer = web.cast::<ICoreWebView2_4>()?;
             let guard = self.clone();
             observer.add_FrameCreated(
@@ -143,8 +169,8 @@ impl Activity {
                     })),
                     &mut token,
                 )?;
+            Ok(())
         }
-        Ok(())
     }
 }
 

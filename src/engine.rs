@@ -147,10 +147,12 @@ impl Page {
             // Web content gets no bridge, startup script or native protocol access.
             // A mode change can enable unloading later. Observe the original
             // request from the start, even in Performance mode.
-            if page.activity.install(web).is_err() {
-                page.activity.block();
-            } else {
-                page.filtering = crate::filtering::install(web, blocker).is_ok();
+            match page.activity.install(web, blocker) {
+                Ok(ready) => page.filtering = ready,
+                Err(_) => page.activity.block(),
+            }
+            if !page.filtering {
+                crate::app::trace_state(0, "filter unavailable");
             }
             let mut token = 0;
             web.cast::<ICoreWebView2_18>()?

@@ -52,18 +52,34 @@ pub fn resolve(input: &str) -> Option<String> {
 #[derive(Default)]
 pub struct Document {
     waiting: std::cell::Cell<bool>,
+    initial_done: std::cell::Cell<bool>,
     pending_get: std::cell::RefCell<Option<String>>,
 }
 impl Document {
     pub fn start(&self) {
-        self.waiting.set(true);
+        if self.waiting.replace(true) || self.pending_get.borrow().is_some() {
+            self.complete();
+        }
         self.pending_get.borrow_mut().take();
     }
     pub fn observe(&self, method: &str, address: &str) {
         if self.waiting.replace(false) && method == "GET" && address.len() <= 32768 {
             *self.pending_get.borrow_mut() =
                 Some(address.split('#').next().unwrap_or_default().to_owned());
+        } else {
+            self.complete();
         }
+    }
+    // Early subresources can precede a fresh controller's first Source update.
+    // Never reuse a previous page, subframe or redirect for a filter decision.
+    pub fn initial_source(&self) -> Option<String> {
+        if self.initial_done.get() {
+            return None;
+        }
+        self.pending_get.borrow().clone()
+    }
+    pub fn complete(&self) {
+        self.initial_done.set(true);
     }
     pub fn matches(&self, url: &str) -> bool {
         self.pending_get.borrow().as_deref() == Some(url.split('#').next().unwrap_or_default())
@@ -73,6 +89,32 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn initial_subrequests_can_use_only_the_first_pending_document_get() {
+        let doc = Document::default();
+        let top = "http://127.0.0.1:9020/filter";
+        doc.start();
+        assert!(doc.initial_source().is_none());
+        doc.observe("GET", top);
+        assert_eq!(doc.initial_source().as_deref(), Some(top));
+        doc.observe("GET", "https://frame.example/");
+        assert!(doc.initial_source().is_none());
+        assert!(doc.matches(top));
+        let doc = Document::default();
+        doc.start();
+        doc.observe("GET", top);
+        doc.complete();
+        assert!(doc.initial_source().is_none());
+        assert!(doc.matches(top));
+        doc.start();
+        doc.observe("GET", "https://next.example/");
+        assert!(doc.initial_source().is_none());
+        let doc = Document::default();
+        doc.start();
+        doc.observe("POST", top);
+        assert!(doc.initial_source().is_none());
+    }
+
     #[test]
     fn subframes_never_replace_top_level_request_evidence() {
         let doc = Document::default();

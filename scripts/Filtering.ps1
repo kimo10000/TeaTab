@@ -1,11 +1,18 @@
 # A real page on 127.0.0.1 loads scripts from both 127.0.0.1 and localhost.
 # Count network arrivals separately from script execution and native decisions.
 function Wait-FilterPage($Server, [int]$Loads, [int]$Blocked) {
-    Wait-Condition {
-        $Server.Visits('/load') -eq $Loads -and $Server.FilterLoadUs -gt 0 -and
-        $Server.Visits('/check/local') -eq $Loads -and $Server.Visits('/check/normal') -eq $Loads -and
-        $Server.Visits('/check/blocked') -eq $Blocked -and $Server.Visits('/check/ad') -eq ($Loads - $Blocked)
-    } "filter loads $Loads, blocked $Blocked"
+    try {
+        Wait-Condition {
+            $Server.Visits('/load') -eq $Loads -and $Server.FilterLoadUs -gt 0 -and
+            $Server.Visits('/check/local') -eq $Loads -and $Server.Visits('/check/normal') -eq $Loads -and
+            $Server.Visits('/check/blocked') -eq $Blocked -and $Server.Visits('/check/ad') -eq ($Loads - $Blocked)
+        } "filter loads $Loads, blocked $Blocked"
+    } catch {
+        foreach ($route in '/filter','/check/normal','/check/local','/check/ad','/check/blocked','/load','/pagead/js/adsbygoogle.js?client=one') {
+            Write-Host "Loopback $route count $($Server.Visits($route))"
+        }
+        throw
+    }
     if ($Server.Visits('/filter') -ne $Loads -or
         $Server.Visits('/pagead/js/adsbygoogle.js?client=one') -ne ($Loads - $Blocked) -or
         $Server.Visits('/pagead/js/adsbygoogle.js?client=local') -ne $Loads -or
@@ -22,6 +29,7 @@ function Invoke-FilteringCheck {
             $server = [TeaFixture]::new()
             $page = "http://127.0.0.1:$($server.Port)/filter"
             $shared = Join-Path ([IO.Path]::GetTempPath()) ("TeaTab-filter-" + [guid]::NewGuid().ToString('N'))
+            $clean = $false
             try {
                 Invoke-TestWindow "filter-$pair-$variant" @() {
                     param($driver,$proc,$window)
@@ -80,9 +88,10 @@ function Invoke-FilteringCheck {
                     } -SharedProfile $shared
                     if ((Get-FileHash $settings).Hash -ne $saved) {throw 'Private window modified regular preferences'}
                 }
+                $clean = $true
             } finally {
                 $server.Dispose()
-                if (Test-Path -LiteralPath $shared) { Remove-Item -LiteralPath $shared -Recurse -Force }
+                if ($clean -and (Test-Path -LiteralPath $shared)) { Remove-Item -LiteralPath $shared -Recurse -Force }
             }
         }
     }
