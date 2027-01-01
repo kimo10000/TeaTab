@@ -22,6 +22,9 @@ for ($pass=1; $pass -le 2; $pass++) {
     if ((Get-FileHash $app).Hash -ne $hash -or !(Select-String -Path $log -SimpleMatch 'TeaTab detected WebView2.' -Quiet)) {
         throw 'Payload mismatch or unexpected runtime installation'
     }
+    if ((Get-FileHash "$folder/Notices/adblock-notice.txt").Hash -ne (Get-FileHash "$root/assets/adblock-notice.txt").Hash) {
+        throw 'Filtering library notice missing or changed'
+    }
     if (@(Get-ChildItem "$folder/*.dll").Count -gt 0) {throw 'Unexpected companion DLL'}
     if ($pass -eq 1) {
         $null = New-Item -ItemType Directory -Path $env:TEATAB_PROFILE_DIR -Force

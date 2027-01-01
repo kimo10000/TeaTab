@@ -23,6 +23,7 @@ RestartApplications=no
 WelcomeLabel2=This will install TeaTab for your Windows account.%n%nIf the Microsoft Edge WebView2 runtime is missing, setup will download and install it automatically. An internet connection is needed in that case.
 
 [Files]
+Source: "..\..\assets\adblock-notice.txt"; DestDir: "{app}\Notices"; Flags: ignoreversion
 Source: "..\..\target\release\TeaTab.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\setup\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
 

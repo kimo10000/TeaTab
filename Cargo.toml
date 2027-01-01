@@ -10,6 +10,7 @@ name = "TeaTab"
 path = "src/main.rs"
 
 [dependencies]
+adblock = { version = "0.14.0", default-features = false, features = ["embedded-domain-resolver", "single-thread"] }
 url = "2.5"
 serde = { version = "1", features = ["derive"] }
 toml = "1"
