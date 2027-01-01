@@ -126,6 +126,16 @@ function Invoke-EverydayCheck {
             Wait-Condition {$driver.Dialog($window,'Move bookmark to a folder',101,'Study',1)} 'new bookmark folder'
             Wait-Condition {$driver.Trace.Contains('bookmark moved')} 'bookmark folder stored'
             if (![io.file]::ReadAllText("$shared/bookmarks.tsv").Contains("Fixture 5" + [char]9 + 'Study')) {throw 'Bookmark did not move'}
+            $copy = Join-Path $shared 'bookmark backup.tsv'
+            Select-BookmarkCommand $driver 'e'
+            Wait-Condition {$driver.Dialog($window,'Export bookmarks to a new file',-1,$copy,1)} 'bookmark export picker' 8
+            Wait-Condition {$driver.Trace.Contains('bookmarks exported') -and (Test-Path $copy)} 'bookmark backup'
+            Select-BookmarkCommand $driver 'r'
+            Wait-Condition {$driver.Trace.Contains('bookmark removed')} 'remove before import'
+            Select-BookmarkCommand $driver 'i'
+            Wait-Condition {$driver.Dialog($window,'Merge TeaTab bookmarks',-1,$copy,1)} 'bookmark import picker' 8
+            Wait-Condition {$driver.Trace.Contains('bookmarks imported')} 'restore bookmark backup'
+            if ((Get-FileHash $copy).Hash -ne (Get-FileHash "$shared/bookmarks.tsv").Hash) {throw 'Bookmark round trip changed data'}
             Select-BookmarkCommand $driver 'mu'
             Wait-Condition {([regex]::Matches($driver.Trace,'bookmark moved')).Count -eq 2} 'return to unfiled'
         } -SharedProfile $shared
@@ -158,9 +168,18 @@ function Invoke-EverydayCheck {
             Select-Tool $driver 'dc'
             Wait-Condition {$driver.Trace.Contains('finished downloads cleared')} 'clearing completed entries'
             if (!(Test-Path $file)) {throw 'Clearing transfers removed a file'}
+            [TeaFixture]::Navigate($window,"$origin/slow-download")
+            Wait-Condition {([regex]::Matches($driver.Trace,'download started')).Count -eq 2} 'slow transfer'
+            Select-Tool $driver 'd1p'
+            Wait-Condition {$driver.Trace.Contains('download pause requested')} 'pause transfer' 4
+            Select-Tool $driver 'd1r'
+            Wait-Condition {$driver.Trace.Contains('download resume requested')} 'resume paused transfer' 4
+            Select-Tool $driver 'd1c'
+            Wait-Condition {$driver.Trace.Contains('download cancellation requested') -and $server.SlowTransferDone} 'stop active transfer' 8
+            if (Test-Path (Join-Path $env:USERPROFILE "Downloads/slow-$($server.DownloadName)")) {throw 'Canceled file completed'}
         } -SharedProfile $shared
         Remove-Item -LiteralPath $file
-        Write-Host 'Real WebView2 file transfer, known content and list clearing passed'
+        Write-Host 'Real transfer, known bytes, list clearing, pause, resume and cancellation passed'
         $complete = $true
     } finally {
         $server.Dispose()

@@ -18,6 +18,7 @@ public sealed class TeaFixture : IDisposable
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public int Visits(string path) => seen.TryGetValue(path, out var n) ? n : 0;
     public volatile bool Unavailable;
+    public volatile bool SlowTransferDone;
     public readonly string DownloadName = "teatab-" + Guid.NewGuid().ToString("N") + ".txt";
 
     public TeaFixture() {
@@ -79,6 +80,18 @@ public sealed class TeaFixture : IDisposable
                     html = "<!doctype html><script>document.title=localStorage.getItem('tea')?'Fixture 90':'Fixture 91';localStorage.setItem('tea','isolated')</script>";
                 } else if (path == "/permission") {
                     html = "<!doctype html><title>Fixture 92</title><script>navigator.geolocation.getCurrentPosition(()=>{},()=>{},{timeout:1500})</script>";
+                } else if (path == "/slow-download") {
+                    seen.AddOrUpdate(path,1,(_,n)=>n+1);
+                    var header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Disposition: attachment; filename=slow-" + DownloadName + "\r\nConnection: close\r\nContent-Length: 4194304\r\n\r\n");
+                    var block = Encoding.ASCII.GetBytes(new string('t',8192));
+                    stream.Write(header,0,header.Length);
+                    try {
+                        for(int n=0;n<512;n++){
+                            stream.Write(block,0,block.Length);
+                            System.Threading.Thread.Sleep(30);
+                        }
+                    } finally {SlowTransferDone=true;}
+                    return;
                 } else if (path == "/download") {
                     seen.AddOrUpdate(path,1,(_,n)=>n+1);
                     byte[] payload = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Disposition: attachment; filename=" + DownloadName + "\r\nConnection: close\r\nContent-Length: 6\r\n\r\nTeaTab");
