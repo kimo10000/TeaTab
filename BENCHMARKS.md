@@ -150,3 +150,18 @@ On milestone-6 pushes, the hosted runner compares the installed development buil
 Window timing starts before the test driver launches the program and ends at the first visible main window with the expected new-tab title. The second timer starts at native address entry. It ends when the loopback page title and document completion have both arrived. Both waits poll at five-millisecond intervals, subject to Windows scheduling and driver overhead. Each page must reach the server exactly once and no app update check may start.
 
 `startup.csv` contains all sixteen observations. `startup.json` and `startup.md` contain four means per metric, in milliseconds. Results require four distinct rounds for each build and profile state. Use `environment.json` for the machine, browser engine and development binary hash.
+
+## Cross-browser comparison
+
+Run on a clean Windows desktop with the browsers installed. The default suite checks the available browsers. The full hosted job also installs a verified Brave build and requires all five browsers.
+
+```powershell
+pwsh -File .\scripts\CompareBrowsers.ps1 -SelfTest
+pwsh -File .\scripts\CompareBrowsers.ps1 -Full -RequireAll -Rounds 2 -IdleSeconds 30
+```
+
+The suite alternates browser order across rounds. Each loaded case has a disposable profile. The one-page case reopens it for a second launch. The machine’s OS cache remains warm. Empty means the native TeaTab shell or a blank peer tab. The server counts actual page completions for 1, 5, 10 and 20 pages. Extra local workloads exercise continuous JavaScript, muted canvas video frames and idle memory. The video workload measures presentation without file decoding or network traffic. An extended idle run can use `-IdleSeconds 1800`.
+
+TeaTab-only cases measure tab switching, ten open and close cycles, profile restoration and a deliberately low 1 MiB memory target. The 50 and 100 slot cases visit three pages and verify suspension or unloading and return. The other slots stay lazy. Never compare these rows with 50 or 100 fully loaded pages.
+
+Each timestamped directory under `measurements/comparison` contains the OS and browser versions, raw process samples, intervals, trials and summaries in JSON and Markdown. CPU requires a consistent process set and creation times over the interval. The GPU column reports the busiest available engine. Missing counters remain empty. Window timing includes launcher and polling overhead. The comparison omits partial rounds. A web service, authentication flow or physical GPU may behave differently from these local fixtures.

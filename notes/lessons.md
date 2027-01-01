@@ -68,3 +68,10 @@
 
 - A private test passed while its trace still contained a pending cleanup event. A lock lasting 3.4 seconds exceeded the old retry budget. Check root removal on clean exit and fail the installed test if cleanup stays pending.
 - The blank redirect timed out in the pull request run. The title alone could not prove that the preceding page had loaded or that the redirect was requested. Check both server events and the final address independently.
+
+## 2027-01-01 · [[research|Signed updates and browser comparisons]]
+
+- Dropping the result receiver left a worker holding the installer file. Signal cancellation at the write boundary and let the worker release the lock before allowing another download.
+- Setup signs a copy of the application. Compare the installed bytes with the packaged copy. The original compiler output lacks the signature.
+- A successful runtime probe can precede a later setup failure. Keep the backup until setup reports completion.
+- A benchmark interval can lose a process or lack a GPU counter. Preserve the unavailable value and report interval coverage.

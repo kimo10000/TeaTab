@@ -16,9 +16,11 @@ Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the
 
 The download above is the stable release. The `milestone-6` branch is **0.3.0-dev**. Its installer always adds a Start menu entry. Setup can add a missing desktop shortcut. Reinstalls remember the selection. Clearing the option leaves an existing shortcut in place.
 
-In a normal window, open **Alt+F → TeaTab updates → Check for updates**. The dialog shows your version and the latest stable version. Choose **Yes** to open its release page. Choose **No** to keep browsing. Reopen the updates menu to view the last successful result in this window. A failed check clears the previous result.
+Open **Alt+F → TeaTab updates → Check for updates** in a normal window. The dialog shows your version and the latest stable release. The public v0.2.0 installer and ordinary development builds are unsigned. Use the release page to install those versions manually. Close TeaTab before running setup.
 
-Installation remains manual. Close TeaTab before running a newer setup EXE. The update check uses GitHub independently of filter list refresh. It never runs at launch or in private windows.
+Signed installations can download a newer verified installer and apply it on exit. Choose **Automatically update on exit** to enable an immediate check and subsequent checks at startup, at most once every 24 hours. The option starts off. **Cancel pending update** drops the current download or staged installer. Clearing the automatic option also cancels its pending installation. Close every TeaTab window for installation to succeed. If the menu reports an incomplete update, check again or use the release page.
+
+Private windows never check for app updates. Filter subscriptions use a separate setting. See [update verification](SECURITY.md#app-updates) and [building a signed release](RELEASING.md).
 
 ## Everyday controls
 
@@ -142,6 +144,6 @@ cargo build --locked --release
 
 For a single installer, install Inno Setup 6 and run `pwsh -File .\scripts\Install.ps1` after the static release build. The script downloads the Evergreen bootstrapper, verifies its Microsoft signature and packages `target\setup\TeaTab-Setup.exe`.
 
-For the reproducible comparison, run `pwsh -File .\scripts\Measure.ps1` after building. See the [Windows test checklist](TESTING.md), [privacy and security notes](SECURITY.md) and [long-term spec](SPEC.md).
+Run `pwsh -File .\scripts\Measure.ps1` for browser checks and the Edge baseline. Run `pwsh -File .\scripts\CompareBrowsers.ps1 -Full` for the [cross-browser workloads](BENCHMARKS.md#cross-browser-comparison). See the [Windows test checklist](TESTING.md), [privacy and security notes](SECURITY.md) and [long-term spec](SPEC.md).
 
 See the [release history](CHANGELOG.md) and [architecture guide](ARCHITECTURE.md).

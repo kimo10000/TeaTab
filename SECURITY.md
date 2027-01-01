@@ -45,11 +45,17 @@ TeaTab requests SmartScreen reputation checks through `ICoreWebView2Settings8` a
 - [Microsoft privacy documentation for SmartScreen](https://learn.microsoft.com/en-us/legal/microsoft-edge/privacy#smartscreen)
 - [WebView2 differences and Google authentication](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/browser-features#google-authentication)
 
-## Manual update checks in Milestone 6
+## App updates
 
-Only **Check for updates** in a normal window contacts the public release API at `api.github.com/repos/kimo10000/TeaTab/releases/latest`. The publisher sees the connection, repository path and application user agent. The check sends no browsing data, credentials, cookies or profile identifier. It follows no redirects. It reads up to 256 KiB of metadata in a worker and stores only the resulting version or failure in memory.
+The default is a manual check in a normal window. An installed, signed build can opt into one immediate check followed by a check at normal startup if 24 hours have elapsed since the previous automatic attempt. The setting and last attempt live in `app-updates.toml`. Private windows never read this file. A stale change or a damaged file prevents an automatic check.
 
-TeaTab requires a numeric stable tag, the matching repository page and one uploaded setup asset with its expected filename, size range and repository address. It constructs the versioned GitHub page from the tag. Opening that page requires user action and uses normal WebView2 browsing. Release metadata alone cannot authenticate a downloaded binary. TeaTab does not download, launch or install updates through this check.
+A worker reads at most 256 KiB from the fixed GitHub latest-release API. The publisher sees the connection and application user agent. TeaTab sends no profile identifiers, cookies, browsing history or credentials. It rejects redirects for metadata. It accepts a canonical numeric tag and one uploaded `TeaTab-Setup.exe` whose URL and release page match that tag and repository. A missing or malformed SHA-256 allows viewing the release page only.
+
+Installation requires a newer stable version. The HTTPS worker constructs the asset address, permits one redirect to the GitHub release asset origin and caps the transfer at the declared size and 256 MiB. It verifies the exact file length and digest with Windows CNG. Windows Authenticode must trust both the running browser and setup with revocation checks. The verified leaf certificates must match byte for byte. The installer’s original filename and product version must match the offer. Certificate renewal requires a manually verified upgrade.
+
+TeaTab stages one file per installation in `TeaTab.Update`. File and directory handles prevent replacing that file during verification and launch. The automatic path checks consent again before downloading and at clean exit. A cancelled worker stops at the next transfer boundary. Setup never forces windows closed. It keeps a temporary copy of the old application, probes the replacement and attempts to restore the old executable on failure. A later launch discards stale staging data and reports an incomplete update in the menu. It never runs a leftover executable.
+
+If recovery cannot complete, close TeaTab and install a verified copy manually. Back up the profile before changing versions. Windows trust checks may contact certificate services. A compromised Windows account or signing key is outside the protection of this mechanism.
 
 ## Network filtering
 

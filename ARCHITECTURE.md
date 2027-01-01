@@ -22,10 +22,14 @@ The [retention trial](src/retention.rs) scores user selections in memory. It nei
 | Web page subrequest | [Activity guard](src/activity.rs), [request adapter](src/filtering.rs), [matcher](src/blocking.rs) | The guard sees the original request. A confirmed local response increments the count. |
 | Subscription, import or refresh | [Subscription worker](src/subscriptions.rs) and [list store](src/lists.rs) | Validate and compile before a locked revision check and file replacement. Local imports make no subscription request. |
 | Document completion | [Element hiding](src/cosmetic.rs) | Opt-in matching selectors apply in the top frame using a fixed style. |
-| User requests a version check | [Update checker](src/updates.rs) | A worker validates metadata. The UI offers to open a locally constructed GitHub page. No installer launches. |
+| Explicit release check or due opt-in startup check | [Update checker](src/updates.rs) | A single worker validates a stable version, asset size and optional digest. Normal windows can open the release page. |
+| Signed update requested | [Installer worker](src/installer.rs) | Download to a new file, verify size, SHA-256, trusted signer and setup version. Keep a read-only handle through launch. |
+| Clean shutdown | [Application](src/app.rs) and [setup](scripts/setup/TeaTab.iss) | Check consent and the session checkpoint. Setup waits for other windows, backs up the old application and probes the installed version. |
 
 Only [fixed HTTPS endpoints](src/https.rs) are available to the list and release workers. They return results through channels. Page traffic uses WebView2. [Security and storage](SECURITY.md) describes profile boundaries, trust decisions and data left on disk.
 
 ## Packaging and verification
 
 [Install.ps1](scripts/Install.ps1) checks the release executable for companion runtime dependencies, verifies Microsoft's bootstrapper and builds one [per-user setup EXE](scripts/setup/TeaTab.iss). On hosted Windows runners, [the installer test](scripts/TestInstall.ps1) launches the installed copy with disposable data. The [action map](TESTING.md) and [benchmark protocol](BENCHMARKS.md) describe acceptance criteria and measurement limits.
+
+[Signed upgrade tests](scripts/TestSignedUpdate.ps1) use a separate checkout and temporary certificates on a disposable Windows runner. Only the old test client has a substituted metadata and file transport. The replacement comes from the regular source. No signing key, test certificate or updater override is bundled in development downloads.

@@ -2,9 +2,10 @@
 
 ## Unreleased · Milestone 6
 
-- Check the latest public release from a normal window and choose whether to open the release page. Installation remains manual.
-- Choose whether to add a missing desktop shortcut. Reinstalling remembers the choice and preserves existing shortcuts.
-- Compare native startup and first local navigation in fresh and reopened profiles. The benchmark exports raw CSV and summaries in JSON and Markdown.
+- Check stable releases in a normal window. Signed installations can opt into verified updates on exit or cancel an individual download.
+- Verify SHA-256, Windows trust, the exact signing certificate, product version and original filename before launching setup. Back up the executable and check the replacement during upgrades.
+- Choose whether setup should create a missing desktop shortcut. Reinstalling remembers the choice and preserves existing shortcuts.
+- Test the signed upgrade path and compatibility with earlier installations. Compare startup and local browsing across TeaTab, Edge, Chrome, Brave and Firefox. Export the measurements as CSV, JSON and Markdown.
 
 ## [v0.2.0](https://github.com/kimo10000/TeaTab/releases/tag/v0.2.0) · 2027-01-01
 
