@@ -124,3 +124,9 @@ Both variants register the same request hooks. This measures the net effect of e
 | Off | 63.61 | 8.31 | 1043.0 |
 
 These are two loads per setting, with additional diagnostic logging when enabled. The spread between runs exceeds the mean load-time difference. No general speed or memory improvement can be inferred.
+
+## Milestone 5 experiments
+
+`scripts/Retention.ps1` selects four already loaded tabs in a disposable window. Each simulation gets the same foreground tab and two background slots. Score each destination before recording the transition. A hit is a simulated warm return. The two five-switch cases intentionally favor opposite policies. They check scoring and absence of additional page loads. They establish no benefit for real users. Live eviction stays on LRU pending representative comparisons.
+
+`scripts/Lists.ps1` checks the local fixture separately from the publisher test. On a milestone-5 push, the latter samples the starter rules, EasyList and both subscriptions in one window, in that order. For each variant, sum private working sets across each complete process tree, then average three samples. The single navigation timing in microseconds repeats across the process rows for that variant. The first case navigates and the others reload. Cache, order and process lifetime effects prevent inferring a speedup or an isolated per-list cost from these observations.

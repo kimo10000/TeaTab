@@ -12,6 +12,13 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('lists.rs','if !load(dir).is_err_and','if load(dir).is_err_and','lists::tests::recovery_preserves_bad_data_and_refuses_to_move_working_lists'),
+        @('blocking.rs','inputs.into_iter().rev().filter','inputs.into_iter().filter','blocking::tests::imported_selectors_survive_large_generic_subscriptions'),
+        @('lists.rs','data.text[source as usize].clear();','let _ = source;','lists::tests::custom_rules_are_copied_and_stale_updates_never_overwrite_them'),
+        @('lists.rs','now.saturating_sub(self.updated[s as usize]) >= REFRESH','now.saturating_sub(self.updated[s as usize]) > REFRESH','lists::tests::failed_downloads_and_partial_lists_preserve_both_subscriptions'),
+        @('blocking.rs','!config.cosmetics','false','blocking::tests::selectors_respect_cosmetic_exceptions_and_never_execute_list_text'),
+        @('retention.rs','edge == (to, dest)','edge == (dest, to)','retention::tests::the_same_trace_can_favor_either_policy'),
+        @('retention.rs','self.recent.pop_front();','self.recent.pop_back();','retention::tests::the_window_forgets_old_transitions_and_closed_tabs'),
         @('navigation.rs','self.initial_done.set(true);','self.initial_done.set(false);','navigation::tests::initial_subrequests_can_use_only_the_first_pending_document_get'),
         @('blocking.rs','self.settings.borrow().exceptions.contains(&host)','false','blocking::tests::disabled_and_excepted_sites_do_not_load_the_engine'),
         @('blocking.rs','!self.settings.borrow().disabled','true','blocking::tests::disabled_and_excepted_sites_do_not_load_the_engine'),

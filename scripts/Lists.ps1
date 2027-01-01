@@ -1,0 +1,156 @@
+function Wait-ListOperation($Driver,[int]$Count,[string]$Name) {
+    Wait-Condition {
+        if ($Driver.Trace.Contains('lists failed')) { throw "List operation failed ($Name)" }
+        ([regex]::Matches($Driver.Trace,'lists ready')).Count -ge $Count
+    } $Name 150
+}
+
+function Invoke-ListCheck {
+    $server=[TeaFixture]::new()
+    $url="http://127.0.0.1:$($server.Port)/lists"
+    $shared=Join-Path ([IO.Path]::GetTempPath()) ("TeaTab-lists-"+[guid]::NewGuid().ToString('N'))
+    $null=New-Item -ItemType Directory -Path $shared
+    $local="$shared/Personal rules.txt"
+    $cache="$shared/filter-lists.json"
+    @('/teatab-sponsored.js^$script,third-party','##.teatab-promo') | Set-Content $local
+    $clean=$false
+    try {
+        Invoke-TestWindow 'list-import' @() {
+            param($driver,$proc,$window)
+            Select-Tool $driver 'fli'
+            Wait-Condition {$driver.Dialog($window,'Import filter list',-1,$local,1)} 'filter list file picker' 8
+            Wait-ListOperation $driver 1 'compiling a local list'
+            Select-Tool $driver 'fh'
+            Wait-Condition {$driver.Trace.Contains('cosmetic setting changed')} 'cosmetic setting'
+            [TeaFixture]::Navigate($window,$url)
+            Wait-Title $proc 94
+            Wait-Condition {
+                $driver.Trace.Contains('request blocked') -and $driver.Trace.Contains('cosmetic style installed') -and
+                $server.Visits('/check/custom-block') -eq 1 -and $server.Visits('/check/hidden') -eq 1
+            } 'network and cosmetic rules in a real page'
+            if ($server.Visits('/teatab-sponsored.js')) {throw 'Expected script reached the server'}
+            if ($CaptureWindow) {
+                [TeaFixture]::OpenTools($window)
+                Wait-Condition {$driver.InMenu} 'lists screenshot'
+                foreach ($key in 'f','l') { $driver.MenuKey($key); Start-Sleep -Milliseconds 480 }
+                Save-Window $proc "$dir/TeaTab-lists.png"
+                $driver.MenuKey('i')
+            } else { Select-Tool $driver 'fli' }
+            $saved=(Get-FileHash $cache).Hash
+            '<html>wrong format</html>' | Set-Content $local
+            Wait-Condition {$driver.Dialog($window,'Import filter list',-1,$local,1)} 'invalid file picker'
+            Wait-Condition {$driver.Trace.Contains('lists failed')} 'invalid import safely refused'
+            if ((Get-FileHash $cache).Hash -ne $saved) {throw 'Bad file replaced the working rules'}
+        } -SharedProfile $shared
+        $before=(Get-FileHash $cache).Hash
+        Invoke-TestWindow 'list-private' @('--private',$url) {
+            param($driver,$proc,$window)
+            Wait-Condition {$driver.Trace.Contains('private verified') -and $server.Visits('/check/custom-loaded') -eq 1} 'private default rules'
+            if ($driver.Trace.Contains('lists loading') -or $driver.Trace.Contains('cosmetic style installed')) {throw 'Private list access'}
+        } -SharedProfile $shared
+        if ((Get-FileHash $cache).Hash -ne $before) {throw 'Private profile changed filter cache'}
+        Invoke-TestWindow 'list-restart' @($url) {
+            param($driver,$proc,$window)
+            Wait-ListOperation $driver 1 'local list restored without its original file'
+            Wait-Condition {$server.Visits('/check/hidden') -eq 2 -and $server.Visits('/check/custom-block') -eq 2} 'restored styles and rules'
+            Select-Tool $driver 'fb'
+            Wait-Condition {$driver.Trace.Contains('filtering disabled')} 'pause filtering'
+            Select-Tool $driver 'fb'
+            Wait-ListOperation $driver 2 'restoring rules after enabling filtering'
+            [TeaFixture]::Click($window,97,69)
+            Wait-Condition {$server.Visits('/check/hidden') -eq 3 -and $server.Visits('/check/custom-block') -eq 3} 're-enabled network and cosmetic filters'
+            Select-Tool $driver 'flr'
+            Wait-ListOperation $driver 3 'removing a list'
+            [TeaFixture]::Click($window,97,69)
+            Wait-Condition {$server.Visits('/check/custom-loaded') -eq 2} 'previously filtered script runs again'
+            if (!(Test-Path -LiteralPath $local)) {throw 'Import source deleted'}
+        } -SharedProfile $shared
+        'unreadable snapshot' | Set-Content -LiteralPath $cache
+        $badHash=(Get-FileHash $cache).Hash
+        Invoke-TestWindow 'list-recovery' @($url) {
+            param($driver,$proc,$window)
+            Wait-Title $proc 94
+            Wait-Condition {$driver.Trace.Contains('lists failed') -and $server.Visits('/check/custom-loaded') -eq 3} 'safe startup after list damage'
+            Select-Tool $driver 'fl'
+            Wait-Condition {$driver.Dialog($window,'TeaTab',0,'',6)} 'list reset confirmation'
+            Wait-Condition {$driver.Trace.Contains('lists ready')} 'list reset completed'
+            $backups=@(Get-ChildItem -LiteralPath $shared -Filter 'filter-lists-*.bak')
+            if ((Test-Path -LiteralPath $cache) -or $backups.Count -ne 1 -or (Get-FileHash $backups[0].FullName).Hash -ne $badHash) {
+                throw 'Damaged list backup mismatch'
+            }
+        } -SharedProfile $shared
+        $clean=$true
+        Write-Host 'Native list import, safe rejection, style hiding, private isolation, restoration, removal and recovery verified'
+    } finally {
+        $server.Dispose()
+        if ($clean) { Remove-Item -LiteralPath $shared -Recurse -Force }
+    }
+}
+
+# Only the explicitly selected M5 branch exercises the public publishers.
+function Invoke-LiveLists {
+    $server=[TeaFixture]::new()
+    $url="http://127.0.0.1:$($server.Port)/lists"
+    $shared=Join-Path ([IO.Path]::GetTempPath()) ("TeaTab-sources-"+[guid]::NewGuid().ToString('N'))
+    $cache="$shared/filter-lists.json"
+    $samples=[Collections.Generic.List[object]]::new()
+    $clean=$false
+    try {
+        Invoke-TestWindow 'list-publishers' @() {
+            param($driver,$proc,$window)
+            $loads=0
+            foreach ($mode in 'starter','easylist','both') {
+                if ($mode -eq 'easylist') {
+                    Select-Tool $driver 'fle'
+                    Wait-ListOperation $driver 1 'EasyList from the official host'
+                }
+                if ($mode -eq 'both') {
+                    Select-Tool $driver 'flp'
+                    Wait-ListOperation $driver 2 'EasyPrivacy from the official host'
+                    Select-Tool $driver 'flu'
+                    Wait-Condition {$driver.Trace.Contains('automatic updates changed')} 'automatic list updates'
+                }
+                $loads++
+                if ($loads -eq 1) { [TeaFixture]::Navigate($window,$url) } else { [TeaFixture]::Click($window,97,69) }
+                Wait-Title $proc 94
+                Wait-Condition {$server.Visits('/load') -eq $loads -and $server.FilterLoadUs -gt 0} 'list test navigation'
+                Start-Sleep -Seconds 3
+                foreach ($sample in 1..3) {
+                    $tree=@(Get-Tree $proc.Id)
+                    if ($proc.Id -notin $tree.IDProcess -or !($tree.Name -match '^msedgewebview2')) {throw 'Incomplete subscription process tree'}
+                    foreach ($p in $tree) {
+                        $samples.Add([pscustomobject]@{
+                            Variant=$mode; Sample=$sample; LoadUs=$server.FilterLoadUs; PID=$p.IDProcess
+                            Host=($p.IDProcess -eq $proc.Id); PrivateWSBytes=$p.WorkingSetPrivate
+                        })
+                    }
+                    Start-Sleep -Milliseconds 1100
+                }
+            }
+        } -SharedProfile $shared
+        $samples | Export-Csv "$dir/list-cost.csv" -NoTypeInformation
+        $snapshot=Get-Content -LiteralPath $cache -Raw | ConvertFrom-Json
+        if ($snapshot.revision -ne 2 -or !$snapshot.text[0].Contains('! Title: EasyList') -or !$snapshot.text[1].Contains('! Title: EasyPrivacy')) {
+            throw 'Subscription content mismatch'
+        }
+        $snapshot.updated=@(1,1)
+        $snapshot | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath $cache
+        Invoke-TestWindow 'list-auto' @() {
+            param($driver,$proc,$window)
+            Wait-ListOperation $driver 2 'loading and automatically refreshing expired lists'
+            $fresh=Get-Content -LiteralPath $cache -Raw | ConvertFrom-Json
+            if ($fresh.revision -ne 3 -or $fresh.updated[0] -le 1 -or $fresh.updated[1] -le 1) {throw 'Missing automatic refresh'}
+            Select-Tool $driver 'fln'
+            Wait-ListOperation $driver 3 'manual update'
+            Select-Tool $driver 'flp'
+            Wait-ListOperation $driver 4 'remove EasyPrivacy'
+            Select-Tool $driver 'fle'
+            Wait-ListOperation $driver 5 'remove EasyList'
+        } -SharedProfile $shared
+        $clean=$true
+        Write-Host 'Live EasyList and EasyPrivacy, automatic expiry, manual refresh and removal verified'
+    } finally {
+        $server.Dispose()
+        if ($clean) {Remove-Item -LiteralPath $shared -Recurse -Force}
+    }
+}

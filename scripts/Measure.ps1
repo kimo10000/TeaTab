@@ -356,6 +356,13 @@ try {
 } finally {
     $env:TEATAB_CHECK_FILTER = $previousFilterCheck
 }
+. "$PSScriptRoot/Retention.ps1"
+Invoke-RetentionCheck
+. "$PSScriptRoot/Lists.ps1"
+Invoke-ListCheck
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/milestone-5') {
+    Invoke-LiveLists
+}
 Invoke-EverydayCheck
 Invoke-BookmarkCheck
 Invoke-PolicyCheck

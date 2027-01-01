@@ -76,6 +76,20 @@ public sealed class TeaFixture : IDisposable
                         "<h2 style='margin-top:685px'>Reading position</h2><script>addEventListener('load',()=>{new Image().src='/ready/" + test + "'})</script>";
                 } else if (path.StartsWith("/ready/") || path.StartsWith("/check/")) {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                } else if (path == "/lists") {
+                    seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                    html = "<!doctype html><title>Fixture 94</title>" +
+                        "<style>body{font:18px Segoe UI;margin:8% auto;max-width:38em;color:#402117}</style>" +
+                        "<h1>Filter lists</h1><p>Local control content</p><div class='teatab-promo'>Test banner</div>" +
+                        "<script src='http://localhost:" + Port + "/teatab-sponsored.js' onerror=\"new Image().src='/check/custom-block'\"></script>" +
+                        "<script>const watch=setInterval(()=>{if(getComputedStyle(document.querySelector('.teatab-promo')).display==='none')" +
+                        "{clearInterval(watch);new Image().src='/check/hidden'}},100);" +
+                        "window.onload=()=>setTimeout(()=>{const time=performance.getEntriesByType('navigation')[0].loadEventEnd;" +
+                        "new Image().src='/load/'+Math.round(time*1000)},0)</script>";
+                } else if (path == "/teatab-sponsored.js") {
+                    seen.AddOrUpdate(path,1,(_,n)=>n+1);
+                    mime = "application/javascript";
+                    html = "new Image().src='/check/custom-loaded';";
                 } else if (path == "/filter") {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
                     string remote = "http://localhost:" + Port;
