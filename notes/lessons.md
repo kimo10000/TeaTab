@@ -49,3 +49,9 @@
 - The first installed filter check timed out and profile deletion reported a sharing violation, hiding the test failure. Print loopback counts on failure and remove a profile only after the harness confirms clean exit.
 - A fresh controller can lack a usable source during startup. Allow only its first pending GET as a fallback. Retire that evidence on another document, redirect or completion while retaining separate session verification.
 - With separate resource filters the hosted runtime executed all three scripts but logged no script callbacks. Subscribe once to all contexts and classify after the activity check. Keep the network and execution assertions independent.
+
+## 2027-01-01 · [[research|List recovery and retention]]
+
+- A long comment-only response passed a line-count check. Verify source metadata and count parseable rules before replacing a working subscription.
+- A large synthetic list crowded out an imported selector. Prioritize custom rules and reserve capacity for site-specific selectors.
+- Replaying two small tab sequences produced opposite winners. Keep a loss case in the suite and preserve live LRU until a representative comparison supports a change.

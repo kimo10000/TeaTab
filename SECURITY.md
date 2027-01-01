@@ -22,7 +22,8 @@ The normal profile also contains local, unencrypted TeaTab files. Anyone who can
 
 | File | Contents and deletion |
 |---|---|
-| `blocking.toml` | Ad filtering switch and up to 512 exact host exceptions in plain text. Counts stay in memory. |
+| `blocking.toml` | Filtering, cosmetic and update switches and up to 512 exact host exceptions. Counts stay in memory. |
+| `filter-lists.json` | Copied custom rules, optional subscriptions, update times and revision. Remove lists in the menu. Recovery preserves the damaged cache in a separate `filter-lists-*.bak` file. |
 | `settings.toml` | Memory policy, exact protected hostnames and privacy choices. No passwords. |
 | `history.toml` | Up to 256 unique recent titles and URLs, newest first. Pause, remove individual links or clear the list in History. Manage engine history separately in Settings. |
 | `session.toml` | Opt-in restart and crash recovery. Full eligible URLs, selected position and clean-exit marker. Turning recovery off removes the snapshot. |
@@ -47,7 +48,13 @@ TeaTab requests SmartScreen reputation checks through `ICoreWebView2Settings8` a
 
 For document-initiated requests, TeaTab compares the resource with the top-level address using adblock-rust. Only third-party HTTP or HTTPS GET and HEAD requests for scripts, images, styles, fonts, media, XHR and fetch are eligible. A matching request receives a local empty 403 response with caching disabled. Navigations, workers, form submissions and uncertain classifications pass through. A missing hook leaves the page usable and shows a warning in the menu. An unreadable settings file disables filtering without replacing the file.
 
-Rules are bundled with the application. This feature sends no URLs to a filtering service. A normal window loads its preferences when opened and rejects stale edits. Private windows use independent defaults. Filter exceptions grant no permissions and do not affect unloading.
+The starter rules are bundled. Normal windows reject stale edits. Private windows stay independent of saved lists and never update them. Filter exceptions grant no permissions and do not affect unloading.
+
+Selecting a subscription or requesting an update contacts easylist.to over HTTPS using WinHTTP. The publisher sees the connection and the requested list. TeaTab supplies no visited URLs, cookies or credentials, and blocks redirects. Each download is limited to 8 MiB. Automatic refresh is opt-in and checks for four-day-old lists while enabled. The local import limit is 2 MiB. The cache holds up to 32 MiB of JSON. The first navigation waits for the local cache, never an online refresh. Unreadable list data leaves starter rules in effect. Reset requires confirmation.
+
+Element hiding is optional. Only simple class and ID selectors are eligible, up to 384 generic and 512 total. A fixed isolated script inserts a style for matches in the top document after load. Pages can observe or remove the style. List scripts and arbitrary CSS are never installed. Imported lists can still break pages or hide useful content.
+
+The opt-in retention comparison keeps up to 128 pairs of numeric tab IDs in memory and reports aggregate counts. It forgets closed tabs. Disabling the trial or closing the window erases it. Private windows have no trial.
 
 ## Unloading and recovery
 
