@@ -372,6 +372,12 @@ Invoke-DeadlineCheck
 Invoke-UnloadCheck $false
 Invoke-UnloadCheck $true
 Invoke-UnloadCheck $false -Retention
+if (!(Test-Path -LiteralPath "$Dir/prediction.log") -or
+    !(Select-String -LiteralPath "$Dir/prediction.log" -SimpleMatch 'Mode Retention switches 5 lru 0 predicted 1' -Quiet) -or
+    !(Select-String -LiteralPath "$Dir/prediction.log" -SimpleMatch 'Mode Retention switches 5 lru 1 predicted 0' -Quiet) -or
+    !(Select-String -LiteralPath "$Dir/retention.log" -SimpleMatch 'Tab 3 restored' -Quiet)) {
+    throw 'Missing independent prediction and unload guard traces'
+}
 for ($round=1; $round -le $Rounds; $round++) {
     Invoke-Case 'TeaTab-Lazy' $round 1
     $order = if ($round % 2) { 'TeaTab','Edge' } else { 'Edge','TeaTab' }

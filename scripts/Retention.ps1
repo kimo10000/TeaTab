@@ -3,7 +3,7 @@ function Invoke-RetentionCheck {
     $server = [TeaFixture]::new()
     $origin = "http://127.0.0.1:$($server.Port)"
     try {
-        Invoke-TestWindow 'retention' @('--mode=performance','--load-all',"$origin/page/1","$origin/page/2","$origin/page/3","$origin/page/4") {
+        Invoke-TestWindow 'prediction' @('--mode=performance','--load-all',"$origin/page/1","$origin/page/2","$origin/page/3","$origin/page/4") {
             param($driver,$proc,$window)
             Wait-Title $proc 4
             Wait-Condition {([regex]::Matches($driver.Trace,'document ready')).Count -eq 4} 'four live tabs'

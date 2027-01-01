@@ -57,3 +57,4 @@
 - Replaying two small tab sequences produced opposite winners. Keep a loss case in the suite and preserve live LRU until a representative comparison supports a change.
 - The first installed list test timed out before the worker started. Pass the native full path to Windows file dialogs and check for a new worker event before waiting for compilation.
 - Adding fields to `blocking.toml` made the stable reader reject valid site exceptions. Test the old schema after edits in each version and preserve it during option changes.
+- Two installed tests wrote `retention.log`. Give prediction its own output and verify both traces after the unload tests finish.
