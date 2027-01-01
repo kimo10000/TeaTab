@@ -33,3 +33,11 @@
 
 - A two-profile test reused the same temporary directory because it used only the process and thread IDs. Give each test profile a unique suffix.
 - A stale empty star and a newly saved record in a second window made Ctrl+D delete the record. Determine the intent from the displayed state, then apply that explicit operation to the latest collection under the lock.
+
+## 2027-01-01 · [[research|Profile storage and recovery]]
+
+- A child frame could replace the top-level request method. The regression test failed after a second document request. Keep the first method per navigation and test both a GET with an iframe and a POST followed by a same-address GET.
+- A source change could preserve a superseded session URL. Invalidate it on change and wait for verified evidence before saving a replacement.
+- Keep the previous session intact until the settings change commits. A stale preference write must leave pending recovery available.
+- A failed navigation can leave the same source in place. Retire the prior session entry on the matching completion and only reinstate it from verified GET evidence. Ignore late completions.
+- Use the browser’s product version in setup. Read it from the executable to keep both Windows version labels aligned.

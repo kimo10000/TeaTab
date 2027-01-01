@@ -94,7 +94,7 @@ On a Windows 10 or 11 desktop also check resizing and scaling between unload and
 | Leave the menu open across timer messages | Unit coverage requires one pending measurement. A failed wake invalidates the old ticket before retry. |
 | Run the optional public comparison | Check HTTP 200, exact address and an expected title marker before sampling. Require a runtime resume or restore for each sleeping or unloaded tab on return. Reject incomplete pairs. |
 
-On a physical Windows desktop, open the controls with Ctrl+Shift+M. Check keyboard selection, Esc, narrow windows, multiple DPI settings and long hostnames. Confirm a site rule survives switching tabs, leaves a waiting tab unloaded and stops applying after navigation to another host. Confirm a separately protected tab remains protected. Close and restart to check session-only settings.
+On a physical Windows desktop, open the controls with Ctrl+Shift+M. Check keyboard selection, Esc, narrow windows, multiple DPI settings and long hostnames. Confirm a site rule survives switching tabs, leaves a waiting tab unloaded and stops applying after navigation to another host. Confirm a separately protected tab remains protected. Restart to check persisted mode and site choices. Verify per-tab protection expires.
 
 ## Milestone 3 · Bookmarks
 
@@ -112,3 +112,20 @@ The Windows check uses its own loopback server and disposable profile. Three suc
 Unit tests cover profile isolation, duplicate saves, conflicting changes across windows, failed replacement, invalid URL schemes, malformed records, oversized input and untrusted title handling. Mutation checks exercise address validation, removal and stale state.
 
 On Windows 10 and 11, check Ctrl+D with page focus and with a draft in the address field. Hold the keys and confirm only one toggle. Open Ctrl+Shift+O, dismiss with Esc and check keyboard navigation at multiple DPI settings. Reopen a bookmarked unloaded page from the menu and confirm the existing unloaded tab is preserved.
+
+## Milestone 3 desktop checks
+
+The Windows workflow builds the setup executable, stages it alone in a fresh directory, installs twice and verifies the installed application hash. Its disposable profiles use only loopback test content. It uninstalls after the measurements and checks profile preservation.
+
+| Action | Required observation |
+|---|---|
+| Open two URLs, enable restoration and password prompts, choose Eco and pause history | Only the selected page loads. WebView2 reports prompts enabled. The running record becomes clean on exit. |
+| Restart, switch tabs, disable prompts, open and delete a recent visit | The other tab loads on selection, a paused visit stays absent and the old entry opens in another tab. |
+| Resume recording, clear the list, clear engine history and the empty test password store | TeaTab removes its entries. Each WebView2 deletion reports completion. No credentials are entered. |
+| Visit a storage marker in two private windows | Neither inherits regular or prior private site storage. Runtime isolation is true. Regular host files keep identical hashes. |
+| Terminate the disposable test process tree after a navigation and relaunch | A new tab waits for recovery. Recovery loads only the selected address. Disabling removes the snapshot. |
+| Save, move to a named folder and return to unfiled | The saved record moves. Export, remove and import through the native pickers recreate the same bytes. Unfiled links retain the old format. |
+| Grant location, request it, revoke and request from another origin | WebView2 receives allow then deny. No location is captured. |
+| Download a generated text file and clear the list | Saved bytes match and the file survives clearing. A separate slow transfer can be paused, resumed and canceled before completion. |
+
+Manual checks include physical Windows 10 and 11, keyboard focus at different DPI settings, site-specific credential prompts using a disposable account, policy-restricted machines and a clean machine missing WebView2. Check setup offline on an installed runtime and interrupted setup on a missing runtime. Keep normal profiles out of fault tests.

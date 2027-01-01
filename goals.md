@@ -4,21 +4,15 @@
 
 Build everyday browser essentials on the existing Win32 and WebView2 shell. The [delivery sequence](SPEC.md) sets the scope. Keep idle tabs cheap and user data local.
 
-### Opening increment · Bookmarks
+### Scope for owner review
 
-- Save or remove a committed HTTP or HTTPS page with the star menu or Ctrl+D. Open the menu with Ctrl+Shift+O. Keep the current tab when opening a link. Support removing a saved entry without navigating.
-- Store only explicitly selected bookmarks. Deduplicate canonical URLs, preserve titles and fragments and isolate profiles. Make no speculative requests. Keep the empty window free of page renderers.
-- Handle damaged data and failed updates without losing the old collection. Verify restart, new-tab selection, removal, unsafe addresses, conflicting writer intent and menu title handling.
-- Run all previous Windows checks alongside the new native bookmark tests. Keep smoke, format, lint, unit, mutation and full navigation checks mandatory.
+- Organize bookmarks in folders. Merge and export validated TeaTab backups. Preserve unrelated records, including across concurrent edits.
+- Make recent history removable and pausable. Observe downloads in the native menu and keep runtime protection intact. Use exact, temporary permission grants.
+- Keep private data isolated. Allow users to enable WebView2 password prompts and remove saved credentials. Persist normal profile settings and performance choices.
+- Restore eligible session addresses lazily after a clean exit when enabled. After an interruption, wait for an explicit recovery choice.
+- Include the requested single-file Windows installer here. Test a per-user install, repeat install, installed browser and removal without deleting user data. Keep every prior workflow check.
 
-### Later Milestone 3 work
-
-1. Extend bookmark organization and implement history with deletion controls. Plan profile isolation before recording browsing activity.
-2. Add download management, private windows and permission controls.
-3. Implement opt-in session and crash recovery with lazy restoration. Keep private data out of recovery files.
-4. Add password saving and persistent settings. Review the data boundaries and test failure paths before milestone review.
-
-Ad filtering, predictive retention, installation, signing and publication remain outside this milestone.
+Ad filtering, predictive retention, the application updater, signing and publication remain outside this milestone.
 
 ## 2027-01-01 · Milestone 2 accepted
 

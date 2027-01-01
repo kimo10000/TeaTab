@@ -2,9 +2,13 @@
 
 ## 2027-01-01 · Milestone 3
 
-- Start with explicit bookmarks. The existing navigation guard validates web addresses, the native popup isolates controls from page content and each profile can own its own file. No automatic visit log is required.
+- Start with explicit bookmarks. The existing navigation guard validates web addresses, the native popup isolates controls from page content and each profile can own its own file. Keep visit recording separate.
 - Use a bounded UTF-8 list for the first increment. Avoid another runtime or database dependency for a small, manually edited collection. Read the current list under a [nonblocking writer lock](https://doc.rust-lang.org/std/fs/struct.File.html#method.try_lock), sync a sibling file and [rename it](https://doc.rust-lang.org/std/fs/fn.rename.html) only after success. Keep the format versioned for future migration.
 - WebView2 provides the committed URL separately from the editable field. Recheck it after the native menu closes. Treat titles as untrusted text, strip control characters and escape menu mnemonics.
+
+- Separate [private controllers](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controlleroptions) and temporary folders isolate windows. Use [WebView2 passwords](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2settings4) so no credential enters application storage. Require matching secure origins for a grant.
+- Store bounded local history and settings separately. A single writer marks the opt-in session dirty before navigation. Recover manually after a crash to prevent reload loops.
+- A [signed Evergreen bootstrapper](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) inside a per-user installer and a statically linked C runtime allow a single download while keeping the engine up to date.
 
 ## 2026-12-31 · Milestone 1
 

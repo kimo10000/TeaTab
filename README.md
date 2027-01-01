@@ -4,16 +4,21 @@
 
 TeaTab is a Rust browser prototype for Windows 10 and 11 x64. The tab strip and toolbar use Win32, Direct2D and DirectWrite. A new tab opens without starting a web engine. The first site starts Microsoft Edge WebView2 Evergreen. All tabs in the window share its environment.
 
-**Milestone 3 preview.** Save bookmarks across restarts. Background pages can wait to load, sleep in place or release their WebView. This unsigned build has no crash recovery or private windows. Closing the last tab exits TeaTab and can lose unsaved work.
+## Install
 
-## Run
+Download and run **TeaTab-Setup.exe**. This single installer adds TeaTab to the Start menu and desktop for the current Windows user. It includes the C runtime and WebView2 loader in the application. On a PC missing Evergreen, setup uses Microsoft's signed bootstrapper to fetch the runtime, which needs an internet connection. The installer itself is unsigned. Keep Windows security checks enabled.
 
-Install the [Evergreen runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if Windows does not already have it. On a clean PC the MSVC build can also require the [Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the browser profile and downloaded files on disk. The [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml) also produces a separate application binary for developers with WebView2 already installed.
 
-Open the [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml), select a successful run on `milestone-3`, download `TeaTab-Windows-x64`, extract it and start `TeaTab.exe`. Keep Windows reputation checks enabled.
+## Everyday controls
 
 | Task | Shortcut |
 |---|---|
+| Open TeaTab’s menu | Three dots at the upper right or Alt+F |
+| Open history | Ctrl+H |
+| Manage downloads | Ctrl+J |
+| Open a private window | Ctrl+Shift+N or launch with `--private` |
+| Open profile settings | Ctrl+, |
 | Focus address bar | Ctrl+L, Alt+D or F6 |
 | Enter a website or Google search | Enter in the address bar |
 | Cancel an address edit | Esc |
@@ -34,15 +39,33 @@ Click the plus to open a tab. Click its close button or middle-click the tab to 
 
 Open a page and press **Ctrl+D**. A filled star marks a saved address. Click the star to open a bookmark in a new tab. The latest bookmark appears first. **Remove this bookmark** removes the current page. **Delete a bookmark** lets you remove any saved link without visiting it.
 
-Bookmarks belong to the current profile. Starting TeaTab does not visit them. The preview stores up to 512 links or 2 MiB in a local, unencrypted file. It saves the page title and full HTTP or HTTPS address, including query parameters and fragments. Avoid saving temporary sign-in or sharing links containing secrets. See [bookmark storage](SECURITY.md#bookmarks).
+Bookmarks belong to the current profile. Starting TeaTab does not visit them. TeaTab stores up to 512 links or 2 MiB in a local, unencrypted file. It saves the page title and full HTTP or HTTPS address, including query parameters and fragments. Avoid saving temporary sign-in or sharing links containing secrets. See [bookmark storage](SECURITY.md#bookmarks).
+
+In the star menu, select **Move this bookmark** to choose or name a folder. Moving the last item out removes the empty folder. **Export TeaTab bookmarks** writes a new UTF-8 TSV file. Use a new filename. **Import TeaTab bookmarks** merges a TeaTab backup, keeping existing entries for matching addresses.
+
+## History, downloads and privacy
+
+- **History** keeps up to 256 distinct recent pages. Select an entry to open a new tab. Delete one entry, clear the list or switch off recording for future visits. Clearing the list leaves the engine’s history separate. With a page open, Settings can clear that too.
+- **Downloads** shows this window’s transfers. Open the menu again to refresh progress. Pending transfers can be paused or canceled. Interrupted transfers can resume when supported by the server and WebView2. Clearing finished items keeps the files. **Open browser downloads** opens the runtime’s own panel for the current page.
+- **Private windows** have a purple strip and padlock. Each starts with separate site storage. No TeaTab history, bookmarks, saved passwords, preferences or recovery snapshots are written for private pages. Downloads remain on disk. Closing the private window ends the session.
+- **Site access** applies to the displayed HTTPS or loopback origin in this window. Check a permission to allow future requests, then retry the request. Uncheck it or revoke all to deny future requests. Close active capture tabs to stop existing streams.
+- **Settings** lets WebView2 offer to save passwords on supported sites. Open a normal page to change this setting. Saving is off initially. Turning it off leaves existing credentials available for autofill. To remove them, select **Delete saved passwords** and confirm.
+
+## Session and crash recovery
+
+Enable **Restore tabs on startup** in Settings. Closing the window saves eligible URLs in tab order. Reopening without command-line URLs loads only the selected page. Selecting another tab starts its request. Closing tabs individually removes them from the saved set.
+
+After an unexpected exit, the next launch waits for **Recover after crash**. The menu can discard that session. Explicit startup URLs also take priority over a saved session. Only the first normal window per profile owns recovery. Turning recovery off deletes its snapshot. Page or engine failures offer Reload while preserving available tab addresses.
+
+A snapshot is a local list of addresses, including queries and fragments. It may contain sensitive links. TeaTab never replays a form submission. Blank tabs, unverified documents, drafts, in-page state and scroll positions are outside cross-launch recovery. See [profile data](SECURITY.md).
 
 ## Managing memory
 
-Click the **RAM reading** to see the current target and change modes, budget, warm tab count or timers. The toolbar shows the actual process tree reading. **Keep this tab awake** follows one tab across navigations. **Keep this site awake** applies to the exact hostname on HTTP and HTTPS, across ports. It wakes suspended copies and covers future visits in this window. Subdomains need their own rules. It leaves waiting and unloaded tabs alone until selection. Either protection draws an underline.
+Click the **RAM reading** to see the current target and change modes, budget, warm tab count or timers. The toolbar shows the process tree’s private resident memory in MiB. A trailing C marks the private commit fallback. **Keep this tab awake** follows one tab across navigations. **Keep this site awake** applies to the exact hostname on HTTP and HTTPS, across ports. It wakes suspended copies and covers future visits in this window. Subdomains need their own rules. It leaves waiting and unloaded tabs alone until selection. Either protection draws an underline.
 
 Balanced and Eco choose an automatic RAM target. TeaTab takes the smaller of one eighth of physical RAM and one quarter of currently available RAM, bounds it to 256–4096 MiB and rounds down in 64 MiB steps. For example, with 16 GiB of RAM and 3 GiB available, the target is 768 MiB. The menu also offers 512, 1024, 2048 and 4096 MiB, or Off. The limit is soft. An active or protected page can exceed it.
 
-Changing a single limit switches to **Custom**. Switching back to Custom recalls your last combination in this window. A preset replaces all four settings. Timers use the original time hidden. Switching to Performance cancels pending unloads and leaves already sleeping tabs asleep. Shortening a timeout can make an old tab eligible on the next check. Settings and site rules reset on exit.
+Changing a single limit switches to **Custom**. Switching back to Custom recalls your last combination in this window. A preset replaces all four settings. Timers use the original time hidden. Switching to Performance cancels pending unloads and leaves already sleeping tabs asleep. Shortening a timeout can make an old tab eligible on the next check. Menu changes to modes, custom limits and site rules persist in the normal profile. Per-tab protection and private-window changes expire on exit. Explicit launch flags take priority for that run.
 
 ## Background tabs
 
@@ -71,7 +94,7 @@ Only a successfully loaded, single-document HTTP or HTTPS page with no back or f
 
 TeaTab retains the title, address and page scroll coordinates in memory. Selecting an unloaded tab makes a new GET request. TeaTab attempts to restore the top-level scroll position after a successful return to the same address. A redirect follows the new page without applying the old scroll. A failed request keeps the address available for **Reload**. A restored tab has at least two minutes of protection from another unload.
 
-The site can change, require a login or be unavailable offline. Nested scrolling, form data, JavaScript state, document changes, media position and per-tab storage cannot be recreated. Closing an unloaded tab sends no request. Nothing is restored across application restarts.
+The site can change, require a login or be unavailable offline. Nested scrolling, form data, JavaScript state, document changes, media position and per-tab storage cannot be recreated. Closing an unloaded tab sends no request. The optional startup snapshot restores addresses only.
 
 ## Build from source
 
@@ -82,8 +105,11 @@ rustup component add rustfmt clippy
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
 cargo build --locked --release
 .\target\release\TeaTab.exe https://www.rust-lang.org/
 ```
+
+For a single installer, install Inno Setup 6 and run `pwsh -File .\scripts\Install.ps1` after the static release build. The script downloads the Evergreen bootstrapper, verifies its Microsoft signature and packages `target\setup\TeaTab-Setup.exe`.
 
 For the reproducible comparison, run `pwsh -File .\scripts\Measure.ps1` after building. See the [Windows test checklist](TESTING.md), [privacy and security notes](SECURITY.md) and [long-term spec](SPEC.md).
