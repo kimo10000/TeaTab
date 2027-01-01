@@ -47,3 +47,51 @@ Use the same PC and network for TeaTab and Edge. Record the Windows version, run
 | Close | Native close targets remove each tab in order and the app exits |
 
 The loopback server supplies test documents. They run in the installed engines. No rendering, navigation or memory counter is simulated. Re-run the full Windows workflow before landing changes. The mutation check edits disposable copies of selected conditions and requires the corresponding tests to fail by assertion.
+
+## Milestone 2 lifecycle
+
+| Action | Expected result |
+|---|---|
+| Launch ten URLs in the deferred workload | Page 10 loads. No other document requests occur before selection. |
+| Select tab 9, wait and return to 10 | Tab 10 shows pause bars. WebView2 confirms suspension and resume. The original page becomes visible without another navigation. |
+| Close a loaded neighbor and a waiting tab | The active page stays selected and the waiting address never loads. |
+| Repeat the original fully loaded comparison | Ten separate load signals precede measurement. Every original navigation and shutdown check still runs. |
+
+The Windows workflow tests both triggers. Round one allows no warm tabs. Round two disables the count limit and sets a 1 MiB soft budget. In both cases the foreground page must survive.
+
+### Further checks on Windows 10 and 11
+
+1. Start with `--warm-tabs=0 --idle-seconds=3 --unload-seconds=0`. Type a second URL and press Ctrl+Shift+Enter. Check the hollow circle and unchanged foreground page. Select the new tab and wait for pause bars on the first.
+2. Press Ctrl+Shift+K once and hold the keys. Verify one underline, switch away and confirm protection persists. Toggle it off. Check that an audibly playing page stays awake.
+3. Try `--mode=performance`, `--mode=eco` and a custom soft target. Verify that pressure alone cannot bypass the unloading deadline or protection.
+4. On a page with a text field, verify the draft survives suspension. Check silent video, live calls and uploads separately. Do not rely on automatic protection for those activities.
+
+## Automatic unloading and restoration
+
+The Windows workflow starts two separate nine-page sessions with identical local content. Both use a 12-second idle threshold and zero warm pages. One disables unloading and the other checks eligibility after 12 seconds. The regular suspension, navigation and memory workloads still run.
+
+| Action | Observable result |
+|---|---|
+| Leave tab 8 selected | Eight other views suspend. With unloading enabled, only 1, 5 and 9 close their controllers. |
+| Leave a draft, muted video, POST, replaced history entry and closed shadow editor | Tabs 2, 3, 4, 6 and 7 stay in memory. The draft survives. No upload repeats. |
+| Close unloaded tab 1 and select the last tab | No request for tab 1. Tab 9 makes exactly one new request and reports a scroll position of 735 CSS pixels. |
+| Return HTTP 503 while recreating tab 5 | The address remains. Restore service and click Reload. The third request succeeds. |
+| Disable unloading | The same eight tabs suspend. None closes its controller automatically. |
+
+A four-tab run disables the count trigger. A two-second age threshold must release the plain document while fetch and session storage keep two other pages intact. The restored document must suspend again without unloading a second time during cooldown.
+
+On a Windows 10 or 11 desktop also check resizing and scaling between unload and restore, offline recovery, Ctrl+Shift+K, real calls, media, uploads, streaming responses, authenticated pages and tabs that change during the eligibility check. A local fixture cannot establish behavior on other websites.
+
+## Live memory controls and public pages
+
+| Action | Evidence required |
+|---|---|
+| Launch three tabs on two local hostnames, one protected, with a 1 MiB budget | Only the other hidden host suspends. The foreground tab remains visible. |
+| Remove the site rule from the RAM menu, then restore it | The matching neighbor suspends, then wakes without another document request. |
+| Choose Balanced, 512 MiB, Eco, Performance and Custom | Windows supplies an automatic target. The fixed target is 536870912 bytes. Performance turns it off. Custom recalls it. |
+| Choose zero warm pages with a one-second idle time, then Performance | The hidden tab sleeps but stays loaded past the previous 15-second deadline. |
+| Return to Custom, then select the unloaded tab | The original hidden time counts. One new request restores it. Set five minutes for suspension and disable unloading through the native menu. |
+| Leave the menu open across timer messages | Unit coverage requires one pending measurement. A failed wake invalidates the old ticket before retry. |
+| Run the optional public comparison | Check HTTP 200, exact address and an expected title marker before sampling. Require a runtime resume or restore for each sleeping or unloaded tab on return. Reject incomplete pairs. |
+
+On a physical Windows desktop, open the controls with Ctrl+Shift+M. Check keyboard selection, Esc, narrow windows, multiple DPI settings and long hostnames. Confirm a site rule survives switching tabs, leaves a waiting tab unloaded and stops applying after navigation to another host. Confirm a separately protected tab remains protected. Close and restart to check session-only settings.

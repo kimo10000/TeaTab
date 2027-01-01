@@ -1,6 +1,7 @@
 //! Native chrome uses device-independent coordinates. Drawing and hit testing
 //! share the same geometry, including the visible range of a crowded tab strip.
 use crate::app::{Action, App, icon};
+use crate::lifecycle::State;
 use windows::{
     Win32::{
         Foundation::{HWND, RECT},
@@ -109,6 +110,9 @@ impl Layout {
             bottom: self.size.height as i32,
         }
     }
+    fn memory(&self) -> Rect {
+        rect(self.width - 135., 54., 124., 31.)
+    }
     fn address(&self) -> Rect {
         rect(120., 51., self.width - 266., 37.)
     }
@@ -159,6 +163,9 @@ impl Layout {
             if enabled && contains(rect, x, y) {
                 return Some(cmd);
             }
+        }
+        if contains(self.memory(), x, y) {
+            return Some(Action::Options);
         }
         let t = &app.tabs[app.active];
         if contains(self.address(), x, y) || (t.url.is_empty() && contains(self.start(), x, y)) {
@@ -308,7 +315,26 @@ impl Canvas {
             } else if app.hover == Some(Action::Select(i)) {
                 self.fill(b, 8., 0xfaf4ee);
             }
-            if strip.step >= 124. {
+            let mut caption = strip.caption(k);
+            if matches!(t.state, State::Lazy | State::Suspended | State::Unloaded(_)) {
+                let x = b.left + if strip.step >= 124. { 12. } else { 6. };
+                if t.state == State::Suspended {
+                    self.fill(rect(x, 18., 3., 10.), 1., BRAND);
+                    self.fill(rect(x + 5., 18., 3., 10.), 1., BRAND);
+                } else if matches!(t.state, State::Unloaded(_)) {
+                    self.fill(rect(x, 26., 11., 2.), 1., BRAND);
+                    self.fill(rect(x + 4.5, 16., 2., 8.), 1., BRAND);
+                    for j in 0..3 {
+                        let d = j as f32;
+                        self.fill(rect(x + 1.5 + d, 20. + d, 2., 2.), 1., BRAND);
+                        self.fill(rect(x + 7.5 - d, 20. + d, 2., 2.), 1., BRAND);
+                    }
+                } else {
+                    self.fill(rect(x, 18., 10., 10.), 5., FAINT);
+                    self.fill(rect(x + 2., 20., 6., 6.), 3., 0xf0e6dd);
+                }
+                caption.left = caption.left.max(x + 15.);
+            } else if strip.step >= 124. {
                 if t.url.is_empty() {
                     self.bitmap(rect(b.left + 10., 15., 16., 16.));
                 } else {
@@ -325,7 +351,19 @@ impl Canvas {
                     );
                 }
             }
-            self.text(t.caption(), strip.caption(k), &self.label, INK);
+            if t.protected || t.site_protected {
+                self.fill(
+                    rect(b.left + 10., 36., b.right - b.left - 20., 2.),
+                    1.,
+                    BRAND,
+                );
+            }
+            let color = if matches!(t.state, State::Lazy | State::Unloaded(_)) {
+                FAINT
+            } else {
+                INK
+            };
+            self.text(t.caption(), caption, &self.label, color);
             if app.hover == Some(Action::Close(i)) {
                 self.fill(close, 6., HOVER);
             }
@@ -354,13 +392,24 @@ impl Canvas {
             WHITE,
         );
         self.text("\u{e721}", rect(123., 52., 30., 35.), &self.glyph, FAINT);
-        self.fill(rect(w - 135., 54., 124., 31.), 10., 0xfcf1e7);
-        self.text(
-            &app.reading,
-            rect(w - 135., 54., 124., 31.),
-            &self.center,
-            BRAND,
+        let chip = l.memory();
+        self.fill(
+            chip,
+            10.,
+            if app.hover == Some(Action::Options) {
+                HOVER
+            } else {
+                0xfcf1e7
+            },
         );
+        let mut text = chip;
+        text.right -= 12.;
+        self.text(&app.reading, text, &self.center, BRAND);
+        for i in 0..4 {
+            let d = i as f32;
+            self.fill(rect(chip.right - 16. + d, 68. + d, 1.5, 1.5), 0.5, BRAND);
+            self.fill(rect(chip.right - 10. - d, 68. + d, 1.5, 1.5), 0.5, BRAND);
+        }
         if selected.page.is_none() {
             let x = w / 2.;
             let y = l.center();
@@ -407,7 +456,14 @@ impl Canvas {
                     BRAND,
                 );
             } else {
-                let message = selected.error.as_deref().unwrap_or("Opening page…");
+                let message = selected
+                    .error
+                    .as_deref()
+                    .unwrap_or(if selected.restoring() {
+                        "Restoring tab…"
+                    } else {
+                        "Opening page…"
+                    });
                 self.text(message, rect(5., y + 18., w - 10., 42.), &self.center, INK);
             }
         }

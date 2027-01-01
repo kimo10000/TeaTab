@@ -48,3 +48,51 @@ This workload measures a settled browser on small local documents. It cannot pre
 After the first run, the measurement script began counting both process arrivals and departures. CPU totals are blank if the PID and creation-counter set changes between samples. CPU means cover stable intervals only. Each mean includes its coverage count. Short-lived processes between samples can still be missed, and stable intervals may favor quieter periods. Never infer a CPU ranking from these small runs.
 
 The script places both outer windows in the same desktop work area. Each visible page reports its dimensions in CSS pixels on load, activation and resize. Hidden documents stay silent. The script saves those readings in `viewports.csv` and checks TeaTab's viewport against the client area below the toolbar. Native toolbars can take different amounts of space. Zero-content windows have no fixture viewport. Navigation and network fault checks run after measurement.
+
+## Milestone 2 workload
+
+Both fully loaded TeaTab cases use `--load-all --mode=performance`. All original load signals, CPU intervals, memory checks and tab actions remain required.
+
+The separate `TeaTab-Lazy` rows represent **one loaded page and nine waiting URLs**. The workload uses the same fresh profiles, settling time and process-tree counters. The test verifies zero background document requests before selection. Compare this case only with workloads that explicitly defer documents.
+
+After sampling, the test selects the ninth tab, waits for a short test-only idle threshold and returns to the tenth. It requires the WebView2 suspension and resume confirmations, a new visibility signal and exactly one document request per selected page. The first round uses a zero warm limit and a one-second idle threshold. With `-ExerciseBudget`, even rounds use the same idle time with no count limit and an intentionally unreachable 1 MiB target. This requires a complete private working set reading. CI uses both triggers. These settings do not describe normal use. The measurement precedes suspension and cannot establish savings from suspension.
+
+## Unloading comparison
+
+The workflow measures two separate nine-document sessions before the original cases. It uses fresh profiles and the same pages, zero warm tabs and 12 seconds of idle time. The `unload` session allows eligible WebViews to close after that threshold. The `suspend` session disables unloading. Both keep tab 8 selected during the measurement.
+
+`unload.csv` records three whole-tree snapshots per phase and session. Sum `PrivateWSBytes` across all processes for each case, phase and sample, divide by 1,048,576, then average the three totals. The loaded phase begins after all nine documents signal readiness. The settled phase follows 31 seconds of additional idle time. Both phases precede restoration. Check `unload.log` and `suspend.log` to verify controller transitions. The separate test pages contain synthetic data and deliberately include pages ineligible for unloading.
+
+This short, fixed-order comparison cannot establish typical savings. Controller closure need not terminate a shared renderer. Small differences can be caused by process churn, cache state and runtime scheduling.
+
+### First Windows recovery check
+
+[Run 53018113855](https://github.com/kimo10000/TeaTab/actions/runs/53018113855) exercised the original nine local pages on Windows build 26100 with WebView2 158.0.4370.61. The private working set means below include the host and every observed descendant. The subsequent change made the activity guard stricter and replaced fetch-based readiness signals with image requests.
+
+| Nine tabs | Initially loaded | After settling |
+|---|---:|---:|
+| Eight suspended | 176.03 MiB | 140.11 MiB |
+| Three unloaded and five suspended | 169.53 MiB | 121.96 MiB |
+
+The two starting values differed by 6.50 MiB. The 18.15 MiB difference after settling cannot be attributed solely to unloading. The active tab stayed open in both cases. The restored page reported 735 CSS pixels, and an injected HTTP 503 recovered after a user-initiated retry.
+
+## Automatic policy and public websites
+
+[Windows run 53022056871](https://github.com/kimo10000/TeaTab/actions/runs/53022056871) exercised the native menu on Windows build 26100. Balanced chose 1984 MiB. The 512 MiB preset replaced it, Performance turned the budget off and Custom recalled 512 MiB. The separate nine-page comparison measured 140.79 MiB when suspended and 118.45 MiB with three views unloaded. The [preceding run](https://github.com/kimo10000/TeaTab/actions/runs/53019650701) measured 129.44 and 128.33 MiB. Different starting footprints and variable results preclude a general savings claim.
+
+Run the signed-out network workload with the following command. The standard local run omits it. Pushes to the Milestone 2 branch include it after all deterministic checks.
+
+```powershell
+pwsh -File .\scripts\Measure.ps1 -ExerciseBudget -PublicSites
+```
+
+The preflight opens the five fixed HTTPS addresses in [PublicSites.ps1](scripts/PublicSites.ps1) in order. They cover W3C accessibility guidance, HTTP semantics, the Rust book, SQLite and Wikipedia. A page qualifies with HTTP 200, an exact native address and a matching title marker. The preflight CSV records the one-based source indices. Every subsequent session uses the same ordered subset and a new profile. Fewer than two reachable pages preclude comparison.
+
+Both variants start fully loaded. The warm baseline uses Performance. The managed case starts with Eco, an automatic budget and shortened test delays of 15 seconds for suspension and 25 seconds for unloading. The last page stays selected. After 38 seconds, three process-tree snapshots precede the return to each page. The second round reverses the order. This comparison exercises the combined policy. It cannot isolate savings from automatic sizing alone.
+
+- `public-processes.csv` records private working set bytes for each observed process. Sum per sample and average the three sums for each variant and round.
+- `public.csv` includes readiness, address and return checks. The suspension count includes tabs subsequently unloaded. A managed case needs at least one suspension.
+- `public-returns.csv` records elapsed milliseconds from clicking a tab to observing its address, title and applicable runtime confirmation. Polling adds up to about 100 ms per observation. This is not a paint latency measurement.
+- `public-pairs.csv` reports warm minus managed MiB only for complete rounds. Negative values mean the managed session used more memory.
+
+A server change, rate limit, redirect or network fault can invalidate a comparison. Report coverage alongside differences. These readings do not establish account access, media performance or results on other hardware.

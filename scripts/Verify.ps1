@@ -25,3 +25,23 @@ $actual = @(Select-ProcessTree 1 $fixture | ForEach-Object IDProcess | Sort-Obje
 if (($actual -join ',') -ne '1,2,5') { throw "Wrong process tree after PID reuse: $actual" }
 if (@(Select-ProcessTree 6 $fixture).Count) { throw 'Missing root matched a process' }
 Write-Host 'Process creation order and PID reuse verified'
+
+# Exercise public measurement acceptance without making network requests.
+. "$PSScriptRoot/PublicSites.ps1"
+$asleep="Tab 2 suspended"
+if ((Test-PublicState $asleep 2 $false) -or !(Test-PublicState "$asleep`nTab 2 resumed" 2 $false)) {
+    throw 'Sleep requires a confirmed resume'
+}
+if ((Test-PublicState "$asleep`nTab 2 unloaded" 2 $false) -or
+    (Test-PublicState "$asleep`nTab 2 resumed" 2 $true) -or
+    !(Test-PublicState "$asleep`nTab 2 unloaded`nTab 2 restored" 2 $true)) {
+    throw 'An unloaded tab requires a confirmed restoration'
+}
+$warm=[pscustomobject]@{Round='1';Variant='warm';Valid='True';MeanPrivateMiB='150'}
+$managed=[pscustomobject]@{Round='1';Variant='managed';Valid='False';MeanPrivateMiB='110'}
+if ((Get-PublicPair @($warm,$managed) 1).Valid -or (Get-PublicPair @($warm) 1).Valid) {
+    throw 'Incomplete pair counted'
+}
+$managed.Valid='True'
+if ((Get-PublicPair @($warm,$managed) 1).WarmMinusManagedMiB -ne 40) {throw 'Unexpected pair difference'}
+Write-Host 'Confirmed public tab returns and complete measurement pairs required'

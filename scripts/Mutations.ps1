@@ -12,13 +12,28 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('budget.rs','(total / 8).min(available / 4)','total / 8','budget::tests::automatic_budget_tracks_total_and_available_memory_in_steps'),
+        @('lifecycle.rs','self.budget.target(physical)','self.budget.target(None)','lifecycle::tests::automatic_pressure_requires_both_readings_and_never_shortens_deadlines'),
+        @('lifecycle.rs','State::Waking(now + Duration::from_secs(10))','*self','lifecycle::tests::unavailable_resume_invalidates_the_pending_ticket_before_retry'),
+        @('lifecycle.rs','warm <= self.warm_limit','warm < self.warm_limit','lifecycle::tests::only_the_oldest_eligible_background_page_can_sleep'),
+        @('lifecycle.rs','*self != Self::Suspending(ticket)','false','lifecycle::tests::stale_suspension_cannot_change_a_live_tab'),
+        @('lifecycle.rs','bytes > limit - limit / 10','bytes > limit','lifecycle::tests::pressure_has_hysteresis_and_requires_resident_data'),
+        @('sites.rs','self.0.contains(&key)','false','sites::tests::background_exceptions_follow_the_host_across_urls_and_ports'),
         @('navigation.rs','u.username().is_empty()', 'true', 'navigation::tests::blocks_non_web_targets_and_credentials'),
         @('navigation.rs','"https" | "http"', '"https" | "http" | "file"', 'navigation::tests::blocks_non_web_targets_and_credentials'),
         @('navigation.rs','url::Host::Domain(name) => name == "localhost"', 'url::Host::Domain(name) => name.starts_with("127.") || name == "localhost"', 'navigation::tests::loopback_defaults_never_apply_to_external_names')
     )
     if ($IsWindows) {
-        $mutations += ,@('memory.rs','pids.contains(&parent)','parent != 0','memory::tests::includes_host_and_deep_children_only_once')
+        $mutations += ,@('memory.rs','pids.get(&parent)','pids.get(&root)','memory::tests::includes_host_and_deep_children_only_once')
+        $mutations += ,@('memory.rs','entry.0 >= *start','true','memory::tests::stale_parent_link_cannot_inflate_the_budget')
+        $mutations += ,@('memory.rs','entry.0 > snapshot_time','false','memory::tests::replaced_process_invalidates_the_reading')
         $mutations += ,@('app.rs','submitted?;', 'let _ = submitted;', 'app::tests::rejected_navigation_preserves_address_without_querying_the_failed_controller')
+        $mutations += ,@('app.rs','!self.protected','true','app::tests::suspension_respects_activity_protection_and_retry_delay')
+        $mutations += ,@('app.rs','&& !self.site_protected','&& true','app::tests::protection_cancels_queued_eviction_and_survives_switches_but_follows_the_host')
+        $mutations += ,@('app.rs','self.view_id == view','true','app::tests::close_requires_the_same_hidden_generation_and_ticket')
+        $mutations += ,@('app.rs','!self.forward','true','app::tests::history_or_protection_prevents_automatic_discard')
+        $mutations += ,@('activity.rs','method != "GET"','false','activity::tests::require_one_confirmed_read_only_document')
+        $mutations += ,@('activity.rs','!matches!(method, "GET" | "HEAD")','false','activity::tests::transfers_and_activity_block_eviction_for_this_view')
     }
     foreach ($mutation in $mutations) {
         $file,$before,$after,$test = $mutation

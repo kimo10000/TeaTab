@@ -4,7 +4,7 @@ This milestone is a development build. No independent security review or code si
 
 ## Trust boundary
 
-The address field is a native Win32 edit control. TeaTab creates WebView2 controllers for pages only. For every controller it disables web messages and host objects before navigation. No JavaScript bridge, global objects, site scripts or custom user agent are injected by TeaTab. Page titles are untrusted. Check the address before entering any information.
+The address field is a native Win32 edit control. TeaTab creates WebView2 controllers for pages only. For every controller it disables web messages and host objects before navigation. TeaTab exposes no JavaScript bridge, host objects, startup scripts or custom user agent. Page titles are untrusted. Check the address before entering any information.
 
 The app accepts HTTP and HTTPS addresses and rejects URL credentials. It prefers HTTPS when a scheme is omitted outside loopback. Unqualified search text goes to Google when submitted. There are no remote search suggestions. Page requests for external protocols are canceled. User-initiated web links requesting another window can open in a new tab, without a shared opener. Some login popups depend on opener communication and can fail.
 
@@ -24,3 +24,18 @@ TeaTab requests SmartScreen reputation checks through `ICoreWebView2Settings8` a
 - [WebView2 reputation checks and Windows settings](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2settings8)
 - [Microsoft privacy documentation for SmartScreen](https://learn.microsoft.com/en-us/legal/microsoft-edge/privacy#smartscreen)
 - [WebView2 differences and Google authentication](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/browser-features#google-authentication)
+
+## Unloading and recovery
+
+Every controller observes selected WebView2 request methods and resource types. It leaves the requests unchanged. A POST, a fetch or XHR request, a download, a frame, a permission request, audio activity or a screen capture request rules out automatic unloading for that controller. Missing monitoring APIs also rule it out. No request content, tokens or form data enter the recovery record.
+
+For a potential unload TeaTab calls the local WebView2 DevTools Protocol API. DOM search counts risky controls, including controls inside closed shadow trees. An isolated script checks document readiness, interaction and state indicators. It returns only two bounded scroll coordinates on success. TeaTab never opens a debugging port, requests matching nodes or installs persistent scripts. Only validated integers enter the scroll command. Session diagnostics record numeric tab IDs and transitions.
+
+A fresh controller navigates to the saved HTTP or HTTPS address using the same profile. This requires a new GET, which can have side effects on sites that misuse GET. Protection and `--unload-seconds=0` are available for sensitive workflows. No application-level session file is written.
+
+
+## Local policy and benchmark data
+
+Host exceptions are exact normalized hostnames held in the current window. They affect suspension and unloading only. They never enable camera, microphone, capture or other web permissions. A mode switch can enable unloading at any time, so request guards start with the first navigation even in Performance mode.
+
+Automatic sizing reads local physical memory counters. Diagnostics can include memory values and policy settings. They omit site rules, URLs and page titles. The optional public benchmark opens a fixed set of HTTPS pages in fresh temporary profiles. The websites receive ordinary browser requests. The driver checks titles in memory and retains numeric IDs and status events. It never captures public-page screenshots or depends on accounts.

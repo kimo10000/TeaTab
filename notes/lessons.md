@@ -11,3 +11,20 @@
 - A correct window title hid a stale address after Back. Exercise history with the edit control focused and check both fields. Transfer focus only after an accepted command so an unavailable shortcut preserves the draft.
 - Hidden documents reported dimensions larger than the actual client area. Capture size on activation as well as load and resize, then check it against the window.
 - In [PR run 52974702836](https://github.com/kimo10000/TeaTab/actions/runs/52974702836), a build tool predated its apparent Edge parent by 234 seconds. Check creation order on every parent link before including a process in memory or exit checks. Replaying all six captured samples isolated the unrelated process.
+- Holding the protection shortcut can send repeated key-down events in both the native field and the page. Check the previous key state in both paths.
+- Removing a background tab leaves the foreground title unchanged. Require a close confirmation alongside the absence of a document request.
+- A simulated PID replacement between enumeration and inspection passed the parent age check. Reject the sample if a process started after the snapshot began or enumeration ended unexpectedly.
+
+## 2026-12-31 · [[research|Tab recovery]]
+
+- The same tab can own multiple controllers with overlapping navigation IDs. Give each controller a fresh identity and reject old tickets after selection, closure or timeout.
+- A page can replace its URL without adding a history entry. Verify source changes separately and keep such pages in memory.
+- A closed shadow root is invisible to the ordinary DOM property. Count matching controls through the engine and exercise a closed shadow editor in the desktop fixture.
+- A response can finish with HTTP 503. Verify the document status before applying a saved scroll position. Keep a retry address after failure.
+- The first recovery run also logged an unrelated COM error for an injected HTTP 503. Keep a failed document restore distinct from a failed controller operation.
+
+## 2027-01-01 · [[research|Memory policy]]
+
+- A failed wake left an old suspension ticket valid. The regression test reproduced a late callback putting a protected tab back to sleep. Revoke the ticket on every wake attempt and retry when the runtime cannot confirm it.
+- The balanced default now has a RAM trigger. Explicitly turn it off to test the warm count in isolation.
+- A matching address alone passed a simulated public return with no runtime confirmation. Require title and lifecycle evidence. Reject measurements with missing counters or no WebView2 descendant.

@@ -1,9 +1,18 @@
 use crate::{
     chrome::{Canvas, Layout},
     engine::{self, Controller, Environment, Page},
-    memory, navigation,
+    lifecycle::{Mode, Policy, Position, State},
+    memory,
+    menu::{self, Choice},
+    navigation,
+    recovery::{Probe, Step, Task},
+    sites::Sites,
 };
-use std::{cell::RefCell, collections::VecDeque};
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 use windows::{
     Win32::{
         Foundation::*,
@@ -33,14 +42,27 @@ pub enum Action {
     Stop,
     Address,
     Submit,
+    Queue,
+    Options,
+    Protect,
     Escape,
     SelectAll,
+}
+
+impl Action {
+    pub fn accepts_key(self, flags: i32) -> bool {
+        // Bit 30 is the previous key state in both Win32 and WebView2.
+        !matches!(self, Self::Protect | Self::Queue | Self::Options) || flags & (1 << 30) == 0
+    }
 }
 
 pub enum Event {
     Environment(Result<Environment>),
     Created(u64, Result<Controller>),
-    Loading(u64, u64, bool),
+    Suspended(u64, u64, bool),
+    Loading(u64, u64),
+    Loaded(u64, u64, bool),
+    Inspection(u64, u64, Step),
     Refresh(u64),
     Open(String),
     Action(Action),
@@ -76,6 +98,8 @@ pub fn shortcut(key: u32) -> Option<Action> {
     use Action::*;
     match (ctrl, alt, key) {
         (true, false, 0x54) if !shift => Some(New),
+        (true, false, 0x4d) if shift => Some(Options),
+        (true, false, 0x4b) if shift => Some(Protect),
         (true, false, 0x57) => Some(CloseActive),
         (true, false, 0x4c) | (false, true, 0x44) | (false, false, 0x75) => Some(Address),
         (true, false, 0x09) => Some(if shift { Prev } else { Next }),
@@ -123,7 +147,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
             }
             WM_SIZE => enqueue(hwnd, Event::Resize),
             WM_MOVE => enqueue(hwnd, Event::Move),
-            WM_TIMER => enqueue(hwnd, Event::Memory),
+            // TrackPopupMenu runs a nested loop. Coalesce timer messages until
+            // the app can take a fresh measurement and process one interval.
+            WM_TIMER if wp.0 == 1 => {
+                if !EVENTS.with_borrow(|q| q.iter().any(|e| matches!(e, Event::Memory))) {
+                    enqueue(hwnd, Event::Memory);
+                }
+            }
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_KILLFOCUS => enqueue(hwnd, Event::Blur),
             WM_LBUTTONUP | WM_MBUTTONUP => enqueue(hwnd, Event::Click(x, y, msg == WM_MBUTTONUP)),
             WM_MOUSEWHEEL => {
@@ -176,6 +206,16 @@ pub fn icon(px: i32) -> Result<HICON> {
 #[derive(Default)]
 pub struct Tab {
     id: u64,
+    // A logical tab survives eviction. Controller callbacks never do.
+    view_id: u64,
+    suspended_since: Option<Instant>,
+    cooldown: Option<Instant>,
+    probe: Option<Probe>,
+    restore: Option<(String, Position)>,
+    pub state: State,
+    pub protected: bool,
+    pub site_protected: bool,
+    retry_after: Option<Instant>,
     pub title: String,
     pub url: String,
     pub page: Option<Page>,
@@ -188,8 +228,27 @@ pub struct Tab {
 }
 
 impl Tab {
+    fn cancel_probe(&mut self) {
+        if self.probe.take().is_some_and(|p| p.task == Task::Inspect)
+            && let Some(page) = &self.page
+        {
+            Probe::stop_search(&page.web);
+        }
+    }
+
     fn progress(&mut self, id: u64, start: bool) {
         if start {
+            if self.navigation_id.is_some_and(|previous| previous != id) {
+                self.restore = None;
+            }
+            self.cancel_probe();
+            self.suspended_since = None;
+            if matches!(
+                self.state,
+                State::Suspended | State::Suspending(_) | State::Waking(_)
+            ) {
+                self.state = State::Warm(Instant::now());
+            }
             self.navigation_id = Some(id);
             self.loading = true;
         } else if self.navigation_id == Some(id) {
@@ -200,6 +259,14 @@ impl Tab {
 
     fn begin(&mut self, target: String, submitted: Result<()>) -> Result<()> {
         submitted?;
+        self.cancel_probe();
+        if self
+            .restore
+            .as_ref()
+            .is_some_and(|(saved, _)| *saved != target)
+        {
+            self.restore = None;
+        }
         // Live pages take their address and loading state from WebView2.
         // Fragment changes can update the source without a loading event.
         if self.page.is_none() {
@@ -212,6 +279,9 @@ impl Tab {
 
     fn source(&mut self, url: String) {
         if !url.is_empty() {
+            if url != self.url {
+                self.cancel_probe();
+            }
             self.url = url;
         }
     }
@@ -228,16 +298,31 @@ impl Tab {
         if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
             eprintln!("Page operation failed: {e:?}");
         }
+        self.unavailable(format!(
+            "WebView2 error ({:#010x}). Reload to retry.",
+            e.code().0
+        ));
+    }
+
+    fn restore_failed(&mut self) {
+        trace_state(self.id, "restore failed");
+        self.unavailable("Could not restore this page. Reload to try again.".into());
+    }
+
+    fn unavailable(&mut self, message: String) {
         self.opening = false;
         self.loading = false;
         self.navigation_id = None;
         self.back = false;
         self.forward = false;
         self.page = None;
-        self.error = Some(format!(
-            "WebView2 error ({:#010x}). Reload to retry.",
-            e.code().0
-        ));
+        self.view_id = 0;
+        self.probe = None;
+        self.suspended_since = None;
+        if let Some((saved, _)) = &self.restore {
+            self.url.clone_from(saved);
+        }
+        self.error = Some(message);
     }
 
     fn display(&mut self, area: RECT, visible: bool) {
@@ -246,6 +331,97 @@ impl Tab {
         {
             self.failed(error);
         }
+    }
+
+    fn update_site(&mut self, sites: &Sites) {
+        self.site_protected = sites.protects(&self.url);
+        if !self.site_protected || !matches!(self.state, State::Suspended | State::Suspending(_)) {
+            return;
+        }
+        self.cancel_probe();
+        self.suspended_since = None;
+        self.wake_hidden();
+    }
+
+    fn wake_hidden(&mut self) {
+        let confirmed = self
+            .page
+            .as_ref()
+            .is_none_or(|page| page.resume().is_ok() && matches!(page.suspended(), Ok(false)));
+        self.state.wake(confirmed, Instant::now());
+        trace_state(
+            self.id,
+            if confirmed && self.site_protected {
+                "resumed for site"
+            } else if confirmed {
+                "resumed while hidden"
+            } else {
+                "resume unavailable"
+            },
+        );
+    }
+
+    fn inactive(&self) -> bool {
+        !self.protected
+            && !self.site_protected
+            && !self.loading
+            && !self.opening
+            && self.navigation_id.is_none()
+            && self.error.is_none()
+    }
+
+    fn eligible(&self, now: Instant) -> bool {
+        matches!(self.state, State::Warm(_))
+            && self.inactive()
+            && self.retry_after.is_none_or(|retry| now >= retry)
+    }
+
+    fn discardable(&self, now: Instant) -> bool {
+        self.state == State::Suspended
+            && self.inactive()
+            && !self.back
+            && !self.forward
+            && self.restore.is_none()
+            && self.cooldown.is_none_or(|until| now >= until)
+            && navigation::allowed(&self.url)
+    }
+
+    fn current_probe(&self, view: u64, ticket: u64, now: Instant) -> Option<Probe> {
+        self.probe
+            .filter(|p| view != 0 && self.view_id == view && p.ticket == ticket && !p.expired(now))
+    }
+
+    fn release(&mut self, position: Position) {
+        self.view_id = 0;
+        self.page = None;
+        self.state = State::Unloaded(position);
+        self.suspended_since = None;
+        self.retry_after = None;
+        self.probe = None;
+    }
+
+    fn activate(&mut self) -> State {
+        self.retry_after = None;
+        self.suspended_since = None;
+        if matches!(
+            self.probe,
+            Some(Probe {
+                task: Task::Inspect,
+                ..
+            })
+        ) {
+            self.cancel_probe();
+        }
+        let previous = std::mem::take(&mut self.state);
+        if let State::Unloaded(position) = previous {
+            self.restore = Some((self.url.clone(), position));
+            self.cooldown = Some(Instant::now() + Duration::from_secs(120));
+        }
+        previous
+    }
+
+    pub fn restoring(&self) -> bool {
+        self.restore.is_some()
     }
 
     pub fn caption(&self) -> &str {
@@ -272,12 +448,23 @@ pub struct App {
     pub tabs: Vec<Tab>,
     pub active: usize,
     next_id: u64,
+    policy: Policy,
+    custom: Policy,
+    sites: Sites,
+    pub resident: Option<usize>,
+    next_ticket: u64,
     environment: Option<Environment>,
     starting: bool,
     pub hover: Option<Action>,
     pub reading: String,
     running: bool,
     dirty: bool,
+}
+
+fn trace_state(id: u64, state: &str) {
+    if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+        eprintln!("Tab {id} {state}");
+    }
 }
 
 pub fn run() -> Result<()> {
@@ -354,6 +541,15 @@ fn run_window() -> Result<()> {
                 w!("Search Google or type an address").as_ptr() as isize
             )),
         );
+        let args: Vec<_> = std::env::args_os()
+            .skip(1)
+            .filter_map(|s| s.into_string().ok())
+            .collect();
+        let sites = Sites::launch(&args).ok_or_else(|| Error::new(E_INVALIDARG,
+            "Use a host name such as --protect-site=example.org, without a URL, port or wildcard."))?;
+        let mut policy = Policy::launch(&args);
+        let (reading, resident) = memory::reading();
+        policy.sample(resident, memory::physical());
         let mut app = App {
             hwnd,
             edit,
@@ -363,17 +559,34 @@ fn run_window() -> Result<()> {
             tabs: Vec::new(),
             active: 0,
             next_id: 1,
+            policy,
+            custom: if policy.mode == Mode::Custom {
+                policy
+            } else {
+                Policy::preset(Mode::Custom)
+            },
+            sites,
+            resident,
+            next_ticket: 1,
             environment: None,
             starting: false,
-            reading: memory::label(),
+            reading,
             hover: None,
             running: true,
             dirty: true,
         };
+        app.trace_policy();
         app.resize()?;
-        for arg in std::env::args_os().skip(1) {
-            if let Some(url) = arg.to_str().filter(|s| navigation::allowed(s)) {
-                app.new_tab(Some(url.into()))?;
+        let load_all = args.iter().any(|arg| arg == "--load-all");
+        let mut urls = args
+            .into_iter()
+            .filter(|s| navigation::allowed(s))
+            .peekable();
+        while let Some(url) = urls.next() {
+            if load_all || urls.peek().is_none() {
+                app.new_tab(Some(url))?;
+            } else {
+                app.defer(url);
             }
         }
         if app.tabs.is_empty() {
@@ -434,7 +647,15 @@ impl App {
                     let key = msg.wParam.0 as u32;
                     let action = if msg.hwnd == self.edit {
                         match key {
-                            13 => Some(Action::Submit),
+                            13 => {
+                                let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
+                                let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
+                                Some(if ctrl && shift {
+                                    Action::Queue
+                                } else {
+                                    Action::Submit
+                                })
+                            }
                             27 => Some(Action::Escape),
                             65 if GetKeyState(VK_CONTROL.0 as i32) < 0 => Some(Action::SelectAll),
                             _ => shortcut(key),
@@ -443,7 +664,9 @@ impl App {
                         shortcut(key)
                     };
                     if let Some(action) = action {
-                        self.action(action)?;
+                        if action.accepts_key(msg.lParam.0 as i32) {
+                            self.action(action)?;
+                        }
                         continue;
                     }
                 }
@@ -540,8 +763,31 @@ impl App {
             && let Some(t) = self.tabs.get_mut(self.active)
         {
             t.display(self.layout.page(), false);
+            t.state.hide(Instant::now());
         }
         self.active = i;
+        let tab = &mut self.tabs[i];
+        let previous = tab.activate();
+        if matches!(previous, State::Unloaded(_)) {
+            trace_state(tab.id, "restoring");
+            let url = tab.url.clone();
+            return self.go(url);
+        }
+        if previous == State::Lazy {
+            tab.title.clear();
+            let url = std::mem::take(&mut tab.url);
+            return self.go(url);
+        }
+        // Visibility also resumes WebView2 if explicit Resume fails.
+        if matches!(
+            previous,
+            State::Suspended | State::Suspending(_) | State::Waking(_)
+        ) && let Some(page) = &tab.page
+            && page.resume().is_ok()
+            && matches!(page.suspended(), Ok(false))
+        {
+            trace_state(tab.id, "resumed");
+        }
         self.tabs[i].display(self.layout.page(), true);
         self.refresh(true)?;
         if let Some(p) = &self.tabs[i].page {
@@ -561,7 +807,13 @@ impl App {
             return Ok(());
         }
         let active = self.active == i;
-        self.tabs.remove(i);
+        let removed = self.tabs.remove(i);
+        if removed.state == State::Lazy {
+            trace_state(removed.id, "closed before loading");
+        } else if matches!(removed.state, State::Unloaded(_)) {
+            trace_state(removed.id, "closed while unloaded");
+        }
+        drop(removed);
         if self.tabs.is_empty() {
             self.running = false;
         } else if active {
@@ -573,6 +825,23 @@ impl App {
             self.dirty = true;
         }
         Ok(())
+    }
+
+    fn defer(&mut self, url: String) {
+        let title = url::Url::parse(&url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        self.tabs.push(Tab {
+            id: self.next_id,
+            state: State::Lazy,
+            site_protected: self.sites.protects(&url),
+            url,
+            title,
+            ..Default::default()
+        });
+        self.next_id += 1;
+        self.dirty = true;
     }
 
     fn new_tab(&mut self, url: Option<String>) -> Result<()> {
@@ -600,8 +869,10 @@ impl App {
         } else if let Some(p) = &tab.page {
             p.focus();
         } else if !tab.opening {
+            tab.view_id = self.next_ticket;
+            self.next_ticket += 1;
             if let Some(env) = &self.environment {
-                match engine::open(env, self.hwnd, tab.id) {
+                match engine::open(env, self.hwnd, tab.view_id) {
                     Ok(()) => tab.opening = true,
                     Err(e) => tab.failed(e),
                 }
@@ -612,6 +883,7 @@ impl App {
                 }
             }
         }
+        tab.update_site(&self.sites);
         self.refresh(true)
     }
 
@@ -630,6 +902,54 @@ impl App {
         }
     }
 
+    fn options(&mut self) -> Result<()> {
+        match menu::show(self, self.policy, self.custom)? {
+            None => return Ok(()),
+            Some(Choice::Tab) => return self.action(Action::Protect),
+            Some(Choice::Site(key)) => {
+                self.sites.toggle(key);
+                for tab in &mut self.tabs {
+                    tab.update_site(&self.sites);
+                }
+            }
+            Some(Choice::Policy(mut policy)) => {
+                if self.policy.unload != policy.unload {
+                    // A pending layout reply must not evict under a superseded rule.
+                    for tab in &mut self.tabs {
+                        if tab.probe.is_some_and(|probe| probe.task == Task::Inspect) {
+                            tab.cancel_probe();
+                        }
+                    }
+                }
+                policy.pressure = false;
+                policy.sample(self.resident, memory::physical());
+                if policy.mode == Mode::Custom {
+                    self.custom = policy;
+                }
+                self.policy = policy;
+            }
+        }
+        self.trace_policy();
+        self.dirty = true;
+        Ok(())
+    }
+
+    fn trace_policy(&self) {
+        if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+            eprintln!(
+                "Mode {:?} budget {:?} target {:?} resident {:?} pressure {} warm {} idle {} unload {}",
+                self.policy.mode,
+                self.policy.budget,
+                self.policy.target,
+                self.resident,
+                self.policy.pressure,
+                self.policy.warm_limit,
+                self.policy.idle.as_secs(),
+                self.policy.unload.unwrap_or_default().as_secs()
+            );
+        }
+    }
+
     fn action(&mut self, cmd: Action) -> Result<()> {
         use Action::*;
         let i = self.active;
@@ -643,17 +963,31 @@ impl App {
             Next => self.select((i + 1) % n)?,
             Prev => self.select((i + n - 1) % n)?,
             Address | SelectAll => self.address(),
+            Options => {
+                if let Err(error) = self.options() {
+                    Self::report(self.hwnd, error);
+                }
+            }
+            Protect => {
+                self.tabs[i].protected = !tab.protected;
+                self.dirty = true;
+            }
             Escape => {
                 self.set_url()?;
                 if let Some(p) = &tab.page {
                     p.focus();
                 }
             }
-            Submit => {
+            Submit | Queue => {
                 let mut buf = vec![0u16; 32769];
                 let n = unsafe { GetWindowTextW(self.edit, &mut buf) } as usize;
                 if let Some(url) = navigation::resolve(&String::from_utf16_lossy(&buf[..n])) {
-                    self.go(url)?;
+                    if cmd == Queue {
+                        self.defer(url);
+                        self.action(Escape)?;
+                    } else {
+                        self.go(url)?;
+                    }
                 } else {
                     self.address();
                 }
@@ -687,16 +1021,202 @@ impl App {
         Ok(())
     }
 
+    fn suspend_oldest(&mut self) {
+        let now = Instant::now();
+        let candidates = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(i, tab)| *i != self.active && tab.page.is_some() && tab.eligible(now))
+            .map(|(i, tab)| (i, tab.state));
+        let Some(index) = self.policy.candidate(candidates, now) else {
+            return;
+        };
+        let tab = &mut self.tabs[index];
+        let Some(page) = &tab.page else {
+            return;
+        };
+        let ticket = self.next_ticket;
+        self.next_ticket += 1;
+        let State::Warm(since) = tab.state else {
+            return;
+        };
+        if matches!(
+            page.suspend(self.hwnd, tab.view_id, ticket, &tab.url),
+            Ok(true)
+        ) {
+            tab.suspended_since = Some(since);
+            tab.state = State::Suspending(ticket);
+        } else {
+            tab.retry_after = Some(now + Duration::from_secs(60));
+        }
+    }
+
+    fn finish_suspend(&mut self, id: u64, ticket: u64, ok: bool) {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.view_id == id) else {
+            return;
+        };
+        let Some(page) = &tab.page else {
+            return;
+        };
+        let now = Instant::now();
+        let status = page.suspended();
+        let asleep = ok && matches!(status, Ok(true));
+        let awake = matches!(status, Ok(false));
+        if tab.state.finish(ticket, asleep, now) {
+            if asleep {
+                trace_state(tab.id, "suspended");
+            } else {
+                if !awake {
+                    tab.wake_hidden();
+                }
+                tab.retry_after = Some(now + Duration::from_secs(60));
+            }
+            self.dirty = true;
+        } else if !awake && matches!(tab.state, State::Active | State::Warm(_) | State::Waking(_)) {
+            // Selection, protection or navigation won the race with TrySuspend.
+            if tab.state == State::Active {
+                let _ = page.resume();
+            } else {
+                tab.wake_hidden();
+            }
+        }
+    }
+
+    fn start_probe(&mut self, index: usize, task: Task) {
+        let tab = &mut self.tabs[index];
+        let Some(page) = &tab.page else {
+            return;
+        };
+        let probe = Probe {
+            ticket: self.next_ticket,
+            started: Instant::now(),
+            task,
+        };
+        self.next_ticket += 1;
+        tab.probe = Some(probe);
+        if probe
+            .issue(
+                &page.web,
+                self.hwnd,
+                tab.view_id,
+                if task == Task::Inspect {
+                    Step::Enable
+                } else {
+                    Step::Root
+                },
+            )
+            .is_err()
+        {
+            tab.probe = None;
+            trace_state(tab.id, "layout unavailable");
+        }
+    }
+
+    fn unload_oldest(&mut self) {
+        let now = Instant::now();
+        for tab in &mut self.tabs {
+            if matches!(tab.state, State::Waking(after) if now >= after) {
+                tab.wake_hidden();
+            }
+            if tab.probe.is_some_and(|probe| probe.expired(now)) {
+                tab.cancel_probe();
+                trace_state(tab.id, "layout timeout");
+            }
+        }
+        if !self.policy.unloading_enabled() {
+            return;
+        }
+        let index = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| {
+                *i != self.active
+                    && t.probe.is_none()
+                    && t.suspended_since
+                        .and_then(|since| self.policy.deadline(since))
+                        .is_some_and(|due| due <= now)
+                    && t.discardable(now)
+            })
+            .min_by_key(|(_, t)| t.suspended_since)
+            .map(|(i, _)| i);
+        let Some(index) = index else {
+            return;
+        };
+        let tab = &mut self.tabs[index];
+        // At most one inspection per suspension. Unknown or busy means keep.
+        tab.suspended_since = None;
+        if tab.page.as_ref().is_some_and(|p| p.can_unload(&tab.url)) {
+            self.start_probe(index, Task::Inspect);
+        } else {
+            trace_state(tab.id, "kept by activity guard");
+        }
+    }
+
+    fn finish_probe(&mut self, view: u64, ticket: u64, step: Step) {
+        let now = Instant::now();
+        let Some(index) = self.tabs.iter().position(|t| t.view_id == view) else {
+            return;
+        };
+        let tab = &mut self.tabs[index];
+        let Some(probe) = tab.current_probe(view, ticket, now) else {
+            if matches!(step, Step::Search | Step::Disable(_))
+                && let Some(page) = &tab.page
+            {
+                Probe::stop_search(&page.web);
+            }
+            return;
+        };
+        if probe.task == Task::Inspect && (index == self.active || !tab.discardable(now)) {
+            tab.cancel_probe();
+            return;
+        }
+        tab.probe = None;
+        let Some(page) = &mut tab.page else {
+            return;
+        };
+        match step {
+            Step::Blocked => trace_state(tab.id, "layout refused"),
+            Step::Complete(position) => match probe.task {
+                Task::Inspect => {
+                    if page.close_for_unload(&tab.url) {
+                        tab.release(position);
+                        trace_state(tab.id, "unloaded");
+                        self.dirty = true;
+                    } else {
+                        trace_state(tab.id, "kept after recheck");
+                    }
+                }
+                Task::Scroll(saved) => {
+                    if position == saved {
+                        trace_state(tab.id, "scroll restored");
+                    }
+                }
+            },
+            next => {
+                if probe.issue(&page.web, self.hwnd, view, next).is_ok() {
+                    tab.probe = Some(probe);
+                } else {
+                    if probe.task == Task::Inspect {
+                        Probe::stop_search(&page.web);
+                    }
+                    trace_state(tab.id, "layout unavailable");
+                }
+            }
+        }
+    }
+
     fn handle(&mut self, evt: Event) -> Result<()> {
         match evt {
             Event::Environment(env) => {
                 self.starting = false;
                 for t in &mut self.tabs {
-                    if t.url.is_empty() || t.page.is_some() || t.opening {
+                    if t.state == State::Lazy || !t.loading || t.page.is_some() || t.opening {
                         continue;
                     }
                     match &env {
-                        Ok(env) => match engine::open(env, self.hwnd, t.id) {
+                        Ok(env) => match engine::open(env, self.hwnd, t.view_id) {
                             Ok(()) => t.opening = true,
                             Err(e) => t.failed(e),
                         },
@@ -707,7 +1227,8 @@ impl App {
                 self.refresh(false)?;
             }
             Event::Created(id, result) => {
-                let Some(index) = self.tabs.iter().position(|t| t.id == id) else {
+                let Some(index) = self.tabs.iter().position(|t| t.view_id == id && t.opening)
+                else {
                     if let Ok(controller) = result {
                         unsafe {
                             let _ = controller.Close();
@@ -728,18 +1249,59 @@ impl App {
                 t.attach(configured);
                 self.refresh(false)?;
             }
-            Event::Loading(id, _, _) | Event::Refresh(id) => {
-                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
-                    if let Event::Loading(_, nav, loading) = evt {
-                        t.progress(nav, loading);
+            Event::Suspended(id, ticket, ok) => self.finish_suspend(id, ticket, ok),
+            Event::Inspection(view, ticket, step) => self.finish_probe(view, ticket, step),
+            Event::Loading(view, _) | Event::Loaded(view, _, _) | Event::Refresh(view) => {
+                if let Some(index) = self
+                    .tabs
+                    .iter()
+                    .position(|t| t.view_id == view && t.page.is_some())
+                {
+                    let t = &mut self.tabs[index];
+                    let mut restoring = false;
+                    match evt {
+                        Event::Loading(_, nav) => t.progress(nav, true),
+                        Event::Loaded(_, nav, ok) if t.navigation_id == Some(nav) => {
+                            t.progress(nav, false);
+                            trace_state(
+                                t.id,
+                                if ok {
+                                    "document ready"
+                                } else {
+                                    "document unconfirmed"
+                                },
+                            );
+                            if t.restore.is_some() {
+                                if ok {
+                                    restoring = true;
+                                } else {
+                                    t.restore_failed();
+                                }
+                            }
+                        }
+                        _ => {}
                     }
-                    if let Some(p) = &t.page
-                        && let Ok((url, title, back, forward)) = p.metadata()
+                    if let Some((url, title, back, forward)) =
+                        t.page.as_ref().and_then(|p| p.metadata().ok())
                     {
-                        t.source(url);
+                        if t.url != url {
+                            t.source(url);
+                            t.update_site(&self.sites);
+                        }
                         t.title = title;
                         t.back = back;
                         t.forward = forward;
+                        if restoring
+                            && let Some((saved, position)) = t.restore.take()
+                            && saved == t.url
+                        {
+                            trace_state(t.id, "restored");
+                            if position != Position::default() {
+                                self.start_probe(index, Task::Scroll(position));
+                            }
+                        }
+                    } else if restoring {
+                        t.restore_failed();
                     }
                     self.refresh(false)?;
                 }
@@ -772,7 +1334,15 @@ impl App {
                 }
             }
             Event::Memory => {
-                let reading = memory::label();
+                let (reading, resident) = memory::reading();
+                let changed = (self.policy.target, self.policy.pressure);
+                self.resident = resident;
+                self.policy.sample(resident, memory::physical());
+                if changed != (self.policy.target, self.policy.pressure) {
+                    self.trace_policy();
+                }
+                self.unload_oldest();
+                self.suspend_oldest();
                 if self.reading != reading {
                     self.reading = reading;
                     self.dirty = true;
@@ -792,6 +1362,182 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn idle_tab(now: Instant) -> Tab {
+        Tab {
+            id: 7,
+            view_id: 12,
+            state: State::Suspended,
+            url: "https://example.org/article".into(),
+            title: "Article".into(),
+            probe: Some(Probe {
+                ticket: 18,
+                started: now,
+                task: Task::Inspect,
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn close_requires_the_same_hidden_generation_and_ticket() {
+        let now = Instant::now();
+        let mut tab = idle_tab(now);
+        assert!(tab.discardable(now));
+        assert!(tab.current_probe(12, 18, now).is_some());
+        assert!(tab.current_probe(13, 18, now).is_none());
+        assert!(tab.current_probe(12, 19, now).is_none());
+        assert!(
+            tab.current_probe(12, 18, now + Duration::from_secs(10))
+                .is_none()
+        );
+        tab.activate();
+        assert!(!tab.discardable(now));
+        assert!(tab.current_probe(12, 18, now).is_none());
+        let mut tab = idle_tab(now);
+        tab.progress(1, true);
+        assert!(!tab.discardable(now));
+        assert!(tab.current_probe(12, 18, now).is_none());
+    }
+
+    #[test]
+    fn protection_cancels_queued_eviction_and_survives_switches_but_follows_the_host() {
+        let now = Instant::now();
+        let sites = Sites::launch(&["--protect-site=example.org".into()]).unwrap();
+        let mut tab = idle_tab(now);
+        tab.suspended_since = Some(now);
+        tab.update_site(&sites);
+        assert!(!tab.discardable(now));
+        assert!(!tab.eligible(now));
+        assert!(tab.suspended_since.is_none());
+        assert!(tab.current_probe(12, 18, now).is_none());
+        tab.activate();
+        tab.state.hide(now);
+        assert!(!tab.eligible(now));
+        tab.source("https://another.example/".into());
+        tab.update_site(&sites);
+        assert!(tab.eligible(now));
+        tab.state = State::Suspending(22);
+        tab.source("https://example.org/".into());
+        tab.update_site(&sites);
+        assert!(!tab.state.finish(22, true, now));
+        assert!(!tab.eligible(now));
+        tab.state = State::Suspended;
+        assert!(!tab.discardable(now));
+    }
+
+    #[test]
+    fn site_exceptions_do_not_create_a_view_or_remove_manual_protection() {
+        let mut tab = Tab {
+            state: State::Lazy,
+            url: "https://example.org/".into(),
+            ..Default::default()
+        };
+        let sites = Sites::launch(&["--protect-site=example.org".into()]).unwrap();
+        tab.update_site(&sites);
+        assert!(tab.site_protected && tab.page.is_none() && tab.state == State::Lazy);
+        tab.protected = true;
+        tab.state = State::Unloaded(Position::default());
+        tab.update_site(&Sites::default());
+        assert!(tab.protected && !tab.site_protected && matches!(tab.state, State::Unloaded(_)));
+    }
+
+    #[test]
+    fn same_document_navigation_cancels_pending_scroll() {
+        let now = Instant::now();
+        let mut tab = idle_tab(now);
+        tab.probe.as_mut().unwrap().task = Task::Scroll(Position { x: 0, y: 735 });
+        tab.source("https://example.org/other".into());
+        assert!(tab.current_probe(12, 18, now).is_none());
+    }
+
+    #[test]
+    fn history_or_protection_prevents_automatic_discard() {
+        let now = Instant::now();
+        let mut tab = idle_tab(now);
+        tab.protected = true;
+        assert!(!tab.discardable(now));
+        tab.protected = false;
+        tab.back = true;
+        assert!(!tab.discardable(now));
+        tab.back = false;
+        tab.forward = true;
+        assert!(!tab.discardable(now));
+        tab.forward = false;
+        tab.url = "about:blank".into();
+        assert!(!tab.discardable(now));
+    }
+
+    #[test]
+    fn restore_keeps_the_original_target_on_failure_and_observes_cooldown() {
+        let now = Instant::now();
+        let mut tab = idle_tab(now);
+        let position = Position { x: 12, y: 710 };
+        let saved = tab.url.clone();
+        tab.release(position);
+        assert_eq!(tab.id, 7);
+        assert_eq!(tab.title, "Article");
+        assert_eq!(tab.view_id, 0);
+        assert!(tab.current_probe(12, 18, now).is_none());
+        assert_eq!(tab.activate(), State::Unloaded(position));
+        assert_eq!(tab.restore, Some((saved.clone(), position)));
+        tab.source("about:blank".to_owned());
+        tab.restore_failed();
+        assert_eq!(tab.url, saved);
+        assert_eq!(
+            tab.error.as_deref(),
+            Some("Could not restore this page. Reload to try again.")
+        );
+        tab.begin(saved.clone(), Ok(())).unwrap();
+        assert!(tab.restoring());
+        tab.begin("https://example.net/".into(), Ok(())).unwrap();
+        assert!(!tab.restoring());
+        tab.loading = false;
+        tab.state = State::Suspended;
+        assert!(!tab.discardable(now));
+        assert!(tab.discardable(tab.cooldown.unwrap()));
+    }
+
+    #[test]
+    fn suspension_respects_activity_protection_and_retry_delay() {
+        let now = Instant::now();
+        let mut tab = Tab::default();
+        assert!(!tab.eligible(now));
+        tab.state.hide(now);
+        assert!(tab.eligible(now));
+        tab.protected = true;
+        assert!(!tab.eligible(now));
+        tab.protected = false;
+        tab.progress(1, true);
+        assert!(!tab.eligible(now));
+        tab.progress(1, false);
+        let retry = now + Duration::from_secs(60);
+        tab.retry_after = Some(retry);
+        assert!(!tab.eligible(now));
+        assert!(tab.eligible(retry));
+    }
+
+    #[test]
+    fn multiple_timer_messages_during_a_native_menu_count_as_one_tick() {
+        EVENTS.with_borrow_mut(|q| q.clear());
+        for _ in 0..4 {
+            unsafe {
+                window_proc(HWND::default(), WM_TIMER, WPARAM(1), LPARAM(0));
+            }
+        }
+        EVENTS.with_borrow_mut(|q| {
+            assert_eq!(q.iter().filter(|e| matches!(e, Event::Memory)).count(), 1);
+            q.clear();
+        });
+    }
+
+    #[test]
+    fn holding_a_key_cannot_toggle_protection_or_queue_twice() {
+        for action in [Action::Protect, Action::Queue, Action::Options] {
+            assert!(action.accepts_key(1));
+            assert!(!action.accepts_key((1 << 30) | 1));
+        }
+    }
 
     #[test]
     fn late_completions_do_not_hide_stop() {

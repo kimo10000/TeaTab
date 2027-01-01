@@ -1,0 +1,193 @@
+//! Controller-local vetoes are sticky. No URL, body, header or field contents
+//! are retained. Missing event support permanently vetoes automatic unloading.
+use std::{cell::Cell, rc::Rc};
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::core::{Interface, PWSTR, Result, w};
+
+#[derive(Default)]
+pub struct Activity {
+    veto: Cell<bool>,
+    started: Cell<bool>,
+    document_get: Cell<bool>,
+    success: Cell<bool>,
+}
+
+impl Activity {
+    pub fn block(&self) {
+        self.veto.set(true);
+    }
+
+    pub fn eligible(&self) -> bool {
+        !self.veto.get() && self.document_get.get() && self.success.get()
+    }
+
+    pub fn starting(&self) {
+        if self.started.replace(true) {
+            // Redirects and subsequent navigations can change the request
+            // method, hold history, or depend on an earlier document.
+            self.block();
+        }
+        self.success.set(false);
+    }
+
+    pub fn completed(&self, ok: bool) {
+        self.success.set(ok && self.started.get());
+    }
+
+    fn observe(&self, context: COREWEBVIEW2_WEB_RESOURCE_CONTEXT, method: &str) {
+        if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
+            if method != "GET" || self.document_get.replace(true) {
+                self.block();
+            }
+        } else if !matches!(method, "GET" | "HEAD")
+            || matches!(
+                context,
+                // Response headers cannot prove that a streaming body ended.
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST
+                    | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH
+                    | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA
+                    | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE
+                    | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET
+            )
+        {
+            self.block();
+        }
+    }
+
+    fn request(&self, args: &ICoreWebView2WebResourceRequestedEventArgs) -> Result<()> {
+        if self.veto.get() {
+            return Ok(());
+        }
+        unsafe {
+            let mut kind = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+            args.ResourceContext(&mut kind)?;
+            let mut method = PWSTR::null();
+            args.Request()?.Method(&mut method)?;
+            self.observe(kind, &take_pwstr(method));
+        }
+        Ok(())
+    }
+
+    pub fn install(self: &Rc<Self>, web: &ICoreWebView2) -> Result<()> {
+        unsafe {
+            let mut token = 0;
+            let guard = self.clone();
+            web.add_WebResourceRequested(
+                &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                    if args
+                        .as_ref()
+                        .is_none_or(|args| guard.request(args).is_err())
+                    {
+                        guard.block();
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            let filters = web.cast::<ICoreWebView2_22>()?;
+            for kind in [
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
+            ] {
+                filters.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    w!("*"),
+                    kind,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                )?;
+            }
+
+            let observer = web.cast::<ICoreWebView2_4>()?;
+            let guard = self.clone();
+            observer.add_FrameCreated(
+                &FrameCreatedEventHandler::create(Box::new(move |_, _| {
+                    guard.block();
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            let guard = self.clone();
+            observer.add_DownloadStarting(
+                &DownloadStartingEventHandler::create(Box::new(move |_, _| {
+                    guard.block();
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            let guard = self.clone();
+            web.cast::<ICoreWebView2_27>()?.add_ScreenCaptureStarting(
+                &ScreenCaptureStartingEventHandler::create(Box::new(move |_, _| {
+                    guard.block();
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            let guard = self.clone();
+            web.cast::<ICoreWebView2_8>()?
+                .add_IsDocumentPlayingAudioChanged(
+                    &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |_, _| {
+                        guard.block();
+                        Ok(())
+                    })),
+                    &mut token,
+                )?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn document(method: &str) -> Activity {
+        let guard = Activity::default();
+        guard.starting();
+        guard.observe(COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, method);
+        guard.completed(true);
+        guard
+    }
+
+    #[test]
+    fn require_one_confirmed_read_only_document() {
+        let open = Activity::default();
+        open.starting();
+        open.completed(true);
+        assert!(!open.eligible());
+        let get = document("GET");
+        assert!(get.eligible());
+        get.starting();
+        get.completed(true);
+        assert!(!get.eligible());
+        assert!(!document("POST").eligible());
+        let failed = document("GET");
+        failed.completed(false);
+        assert!(!failed.eligible());
+    }
+
+    #[test]
+    fn transfers_and_activity_block_eviction_for_this_view() {
+        for (kind, method) in [
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, "POST"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, "GET"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, "HEAD"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, "POST"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, "PUT"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE, "GET"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET, "GET"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA, "GET"),
+            (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, "GET"),
+        ] {
+            let guard = document("GET");
+            guard.observe(kind, method);
+            assert!(!guard.eligible());
+            guard.observe(COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER, "GET");
+            assert!(!guard.eligible());
+        }
+    }
+}

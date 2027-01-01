@@ -1,7 +1,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(any(windows, test))]
+mod budget;
+#[cfg(any(windows, test))]
+mod lifecycle;
+#[cfg(any(windows, test))]
 mod navigation;
+#[cfg(any(windows, test))]
+mod sites;
 
 #[cfg(not(windows))]
 fn main() {
@@ -10,6 +16,8 @@ fn main() {
 }
 
 #[cfg(windows)]
+mod activity;
+#[cfg(windows)]
 mod app;
 #[cfg(windows)]
 mod chrome;
@@ -17,6 +25,10 @@ mod chrome;
 mod engine;
 #[cfg(windows)]
 mod memory;
+#[cfg(windows)]
+mod menu;
+#[cfg(windows)]
+mod recovery;
 
 #[cfg(windows)]
 fn main() {
