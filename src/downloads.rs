@@ -40,10 +40,7 @@ pub fn status(op: &Transfer) -> Result<Status> {
         op.BytesReceived(&mut received)?;
         op.TotalBytesToReceive(&mut size)?;
         let active = state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
-        let mut can = BOOL::default();
-        let resumable = state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED
-            && op.CanResume(&mut can).is_ok()
-            && can.as_bool();
+        let resumable = state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED && can_resume(op)?;
         let label = match state {
             COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => "Complete".into(),
             COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS if size > 0 => {
@@ -72,18 +69,27 @@ pub fn apply(op: &Transfer, command: Command) -> Result<()> {
         }
     }
 }
+fn can_resume(op: &Transfer) -> Result<bool> {
+    unsafe {
+        let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+        op.InterruptReason(&mut reason)?;
+        if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED {
+            return Ok(true);
+        }
+        let mut can = BOOL::default();
+        op.CanResume(&mut can)?;
+        Ok(can.as_bool())
+    }
+}
 pub fn ongoing(op: &Transfer) -> bool {
     unsafe {
         let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
-        let mut can = BOOL::default();
         if op.State(&mut state).is_err() {
             return true;
         }
         match state {
             COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => false,
-            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => {
-                op.CanResume(&mut can).is_err() || can.as_bool()
-            }
+            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => can_resume(op).unwrap_or(true),
             _ => true,
         }
     }

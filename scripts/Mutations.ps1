@@ -34,6 +34,7 @@ try {
         @('navigation.rs','url::Host::Domain(name) => name == "localhost"', 'url::Host::Domain(name) => name.starts_with("127.") || name == "localhost"', 'navigation::tests::loopback_defaults_never_apply_to_external_names')
     )
     if ($IsWindows) {
+        $mutations += ,@('app.rs','self.session_url.take();','let _ = self.session_url.as_ref();','app::tests::same_address_needs_fresh_evidence_after_navigation')
         $mutations += ,@('app.rs','self.session_url = None;', 'let _ = self.session_url.as_ref();','app::tests::changing_source_drops_the_preceding_session_address')
         $mutations += ,@('memory.rs','pids.get(&parent)','pids.get(&root)','memory::tests::includes_host_and_deep_children_only_once')
         $mutations += ,@('memory.rs','entry.0 >= *start','true','memory::tests::stale_parent_link_cannot_inflate_the_budget')

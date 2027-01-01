@@ -189,7 +189,17 @@ impl App {
                         trace_state(0, "download dialog opened");
                     }
                 }
-                Tool::Transfer(i, how) => downloads::apply(&self.transfers[i], how)?,
+                Tool::Transfer(i, how) => {
+                    downloads::apply(&self.transfers[i], how)?;
+                    trace_state(
+                        0,
+                        match how {
+                            downloads::Command::Pause => "download pause requested",
+                            downloads::Command::Resume => "download resume requested",
+                            downloads::Command::Cancel => "download cancellation requested",
+                        },
+                    );
+                }
                 Tool::ClearDownloads => {
                     self.transfers.retain(downloads::ongoing);
                     trace_state(0, "finished downloads cleared");

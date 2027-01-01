@@ -290,6 +290,9 @@ impl Tab {
             self.navigation_id = Some(id);
             self.loading = true;
         } else if self.navigation_id == Some(id) {
+            // Only a fresh, verified GET below can repopulate a completed tab.
+            // A same-URL failure or POST does not emit a new SourceChanged.
+            self.session_url.take();
             self.navigation_id = None;
             self.loading = false;
         }
@@ -1004,8 +1007,8 @@ impl App {
         unsafe {
             let _ = SetFocus(Some(self.hwnd));
         }
-        if tab.page.is_none() && !self.private {
-            tab.session_url = Some(url.clone());
+        if tab.page.is_none() && tab.session_url.as_ref() != Some(&url) {
+            tab.session_url = None;
         }
         let submission = tab.page.as_ref().map_or(Ok(()), |p| p.navigate(&url));
         if let Err(e) = tab.begin(url, submission) {
@@ -1904,6 +1907,19 @@ mod tests {
         assert!(!t.loading);
     }
 
+    #[test]
+    fn same_address_needs_fresh_evidence_after_navigation() {
+        let mut t = Tab {
+            url: "https://a.test/".into(),
+            session_url: Some("https://a.test/".into()),
+            ..Default::default()
+        };
+        t.progress(7, true);
+        t.progress(6, false);
+        assert!(t.session_url.is_some());
+        t.progress(7, false);
+        assert!(t.session_url.is_none());
+    }
     #[test]
     fn changing_source_drops_the_preceding_session_address() {
         let mut t = Tab {

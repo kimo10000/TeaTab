@@ -592,6 +592,7 @@ pub fn downloads(app: &App) -> Result<Option<Tool>> {
     if app.transfers.is_empty() {
         root.add(MF_GRAYED, 0, "No transfers yet")?;
     } else {
+        let mut ordinal = 0;
         for (i, op) in app.transfers.iter().enumerate().rev() {
             let Ok(info) = downloads::status(op) else {
                 root.add(MF_GRAYED, 0, "Transfer unavailable")?;
@@ -611,7 +612,13 @@ pub fn downloads(app: &App) -> Result<Option<Tool>> {
                     Tool::Transfer(i, downloads::Command::Cancel),
                     false,
                 )?;
-                root.submenu(&info.caption, task)?;
+                ordinal += 1;
+                let caption = if ordinal <= 9 {
+                    format!("&{ordinal}   {}", info.caption)
+                } else {
+                    info.caption
+                };
+                root.submenu(&caption, task)?;
             } else {
                 root.add(MF_GRAYED, 0, &info.caption)?;
             }
