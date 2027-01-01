@@ -2,6 +2,7 @@
 
 ## 2027-01-01 · Milestone 5
 
+- Publish v0.2.0 as a separate release. Preserve v0.1.0 for rollback and verify both installer hashes during compatibility tests.
 - Save cosmetic and update choices under the existing writer lock in a separate file. The v0.1.0 settings parser rejects extra keys.
 - Compare two background slots on the same selections. Count each hit before learning. Use the last 128 transitions and break ties by recency. Measuring both policies without prefetch avoids extra requests and interference with live protections.
 - Fetch [EasyList and EasyPrivacy](https://easylist.to/) through Windows HTTPS only on request or opted-in refresh. Compile off the UI thread. Wait for saved rules before the first page, then refresh in the background. Limit page changes to matching class and ID selectors in a fixed style.

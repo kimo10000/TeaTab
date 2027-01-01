@@ -13,6 +13,8 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-2025
+    outputs:
+      setup_hash: ${{ steps.installer.outputs.sha256 }}
     timeout-minutes: 30
     env:
       TEATAB_DIAGNOSTICS: 1
@@ -56,7 +58,14 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --locked --release
       - name: Build the single-file installer
-        run: ./scripts/Install.ps1
+        id: installer
+        run: |
+          $version = (Get-Item ./target/release/TeaTab.exe).VersionInfo.ProductVersion
+          if ($version -notin '0.2.0','0.2.0.0') { throw "Unexpected TeaTab release version $version" }
+          Write-Host "TeaTab release version $version"
+          ./scripts/Install.ps1
+          $hash = (Get-FileHash ./target/setup/TeaTab-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
       - name: Store build dependencies
         if: steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
@@ -99,3 +108,87 @@ jobs:
           name: TeaTab-Windows-x64
           path: target/release/TeaTab.exe
           if-no-files-found: error
+
+  publish:
+    name: Publish TeaTab v0.2.0 and verify the public installer
+    needs: windows
+    # Authorize this release only on the M5 merge from the reviewed M4 base.
+    if: >-
+      github.event_name == 'push' && github.repository == 'kimo10000/TeaTab' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.before == 'ed8f0e588aaf66f32d6ec1bce20ade1366781fb9' &&
+      startsWith(github.event.head_commit.message, 'Merge Milestone 5 into main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      pull-requests: read
+      contents: write
+    env:
+      SETUP_HASH: ${{ needs.windows.outputs.setup_hash }}
+    steps:
+      - name: Publish only the tested installer from this run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          gh api "repos/$repo/commits/$GITHUB_SHA/pulls" | jq -e --arg sha "$GITHUB_SHA" --arg repo "$repo" '
+            any(.[]; .merged_at != null and .merge_commit_sha == $sha and
+              .base.ref == "main" and .head.ref == "milestone-5" and
+              .head.repo.full_name == $repo and .base.repo.full_name == $repo)'
+          tag=v0.2.0
+          file=TeaTab-Setup.exe
+          [[ "$SETUP_HASH" =~ ^[0-9a-f]{64}$ ]]
+          gh run download "$GITHUB_RUN_ID" -R "$repo" -n TeaTab-Setup -D installer
+          test -f "installer/$file"
+          test ! -L "installer/$file"
+          echo "$SETUP_HASH  installer/$file" | sha256sum --check
+          base="https://github.com/$repo/releases/download/$tag"
+          current=$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq '.[] | select(.ref=="refs/tags/v0.2.0") | .object.sha')
+          if [[ -z "$current" ]]; then
+            cat > notes.md <<EOF
+          [**Download TeaTab for Windows x64**]($base/$file)
+
+          Run **$file** on Windows 10 or 11. Setup installs TeaTab for your account. If WebView2 Evergreen is missing, setup needs internet access to install it.
+
+          **New in v0.2.0**
+
+          - Choose EasyList and EasyPrivacy, import a local text list and enable automatic updates every four days. Failed updates preserve your working rules.
+          - Hide matching elements with supported class and ID selectors. Private windows use the built-in rules only.
+          - Compare two ways of keeping background tabs warm from the RAM menu. This optional trial stays local and leaves live eviction on LRU.
+
+          Close TeaTab before upgrading. The installer preserves your profile. This early release is unsigned.
+
+          SHA-256 of the installer
+
+              $SETUP_HASH
+          EOF
+            gh release create "$tag" "installer/$file" -R "$repo" --target "$GITHUB_SHA" \
+              --title "TeaTab $tag for Windows x64" --notes-file notes.md --latest
+          else
+            # A retry may verify the same release, never overwrite another tag.
+            test "$current" = "$GITHUB_SHA"
+          fi
+          gh api "repos/$repo/releases/tags/$tag" > published.json
+          jq -e --arg file "$file" --arg url "$base/$file" \
+            '.draft == false and .prerelease == false and (.assets | length) == 1 and
+             .assets[0].name == $file and .assets[0].state == "uploaded" and
+             .assets[0].browser_download_url == $url' published.json
+          jq -r '.html_url, .assets[0].browser_download_url' published.json
+      - name: Check the same unauthenticated download linked in the README
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeaTab-Setup.exe"
+          for attempt in 1 2 3 4 5 6; do
+            if curl --proto '=https' -fsSL --max-time 40 "$url" -o public.exe &&
+                echo "$SETUP_HASH  public.exe" | sha256sum --check; then
+              break
+            fi
+            test "$attempt" -lt 6 || exit 1
+            sleep 10
+          done
+          echo "Verified $url"
+          sha256sum public.exe

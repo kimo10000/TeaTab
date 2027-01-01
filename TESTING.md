@@ -146,7 +146,7 @@ Manual checks cover real sites, revoking an exception, hostnames longer than 80 
 
 ## GitHub release
 
-Only the authorized Milestone 4 merge to main publishes v0.1.0 after the Windows tests. The separate publishing job fetches the setup artifact from that run, verifies its hash, and checks that exactly one executable was uploaded. It then follows the public README download link without authentication and checks the downloaded bytes. An existing tag for another commit stops publication.
+Only the authorized Milestone 5 merge to main publishes v0.2.0 after the Windows tests. The browser product version must match the release. The separate publishing job fetches the setup artifact from that run, verifies its hash, and checks that exactly one executable was uploaded. It then follows the public README download link without authentication and checks the downloaded bytes. An existing tag for another commit stops publication.
 
 ## Milestone 5 trials and lists
 

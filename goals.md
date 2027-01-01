@@ -5,7 +5,7 @@
 - Compare a bounded transition model with least recently used (LRU) retention on actual tab selections. Count warm returns for identical capacities. Exercise traces where either method wins. Keep the experiment optional, local and separate from live eviction until representative evidence favors a change.
 - Continue filtering work from Milestone 4. Support EasyList, EasyPrivacy, a local list, opt-in updates and simple cosmetic filtering. Protect saved choices against failed updates. Keep private sessions independent.
 - Test the installed browser, including startup filtering, recovery and private isolation. Measure process memory and page loads with full lists. Broader compatibility and realistic switch traces remain open.
-- Preserve the one-EXE install path. Keep the application updater and code signing in Milestone 6.
+- Publish the reviewed merge as v0.2.0 using the one-EXE install path. Keep the application updater and code signing in Milestone 6.
 
 ## 2027-01-01 · Milestone 4 accepted
 
