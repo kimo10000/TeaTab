@@ -59,6 +59,11 @@
 - Adding fields to `blocking.toml` made the stable reader reject valid site exceptions. Test the old schema after edits in each version and preserve it during option changes.
 - Two installed tests wrote `retention.log`. Give prediction its own output and verify both traces after the unload tests finish.
 
+## 2027-01-01 · [[research|Milestone 6]]
+
+- The release parser tests rejected a valid-looking tag paired with a different installer's URL. Validate the complete release record and construct the page URL locally.
+- The startup export fixture rejected a missing round. Check coverage before reporting averages for fresh and reopened profiles.
+
 ## 2027-01-01 · [[research|Milestone 5 release checks]]
 
 - A private test passed while its trace still contained a pending cleanup event. A lock lasting 3.4 seconds exceeded the old retry budget. Check root removal on clean exit and fail the installed test if cleanup stays pending.

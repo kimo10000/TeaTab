@@ -162,6 +162,19 @@ Only the authorized Milestone 5 merge to main publishes v0.2.0 after the Windows
 
 For manual coverage, test signed-out news, shopping and video sites. Check essential controls, exceptions, consent dialogs and layout with filters on and off. Do not collect personal browsing traces.
 
+## Milestone 6 setup and updates
+
+| Action | Expected result |
+|---|---|
+| Install without the desktop shortcut, reinstall with remembered options, then enable it and finally opt out again. | The Start menu shortcut exists throughout. Enabling the option creates the missing shortcut. A later opt-out preserves the existing link. Uninstall removes both while keeping profile data. |
+| Open a blank tab and wait. Choose TeaTab updates → Check for updates. | No automatic request. Exactly one check starts and a native dialog displays installed and latest stable versions. |
+| Decline the page prompt and reopen the submenu. | The blank window has no WebView child process. The latest stable version remains visible. |
+| Open the versioned release page explicitly. | The native address contains the canonical repository and validated version. The document finishes loading. No executable launches. |
+| Simulate a dropped connection, timeouts, a truncated response, a foreign link or an ambiguous asset set in the unit tests. | The check clears stale data, reports failure and allows a retry. Private or overlapping checks never start a worker. |
+| Open a private window. | No update menu or request. |
+
+The public check and cross-version startup benchmark run on pushes to milestone-6. The application has no test override for a different update server. Test desktop shortcuts only on a clean disposable desktop. Manual checks still include Windows 10, missing Evergreen, a real offline proxy and high-DPI setup screens.
+
 ### Release regression checks
 
 Require a completed second test page and the redirect request before checking the native blank address. Every private test window must confirm that its temporary profile root is absent after shutdown. A Windows test holds a file open for 3.4 seconds and checks that cleanup succeeds once the handle closes. A separate simulated permanent lock checks the wait bound.

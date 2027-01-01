@@ -142,3 +142,11 @@ The [Windows run for 798dc62](https://github.com/kimo10000/TeaTab/actions/runs/5
 | EasyList and EasyPrivacy | 72.50 | 16.82 | 18.2 |
 
 The first row was a fresh navigation and the others were reloads. Both subscriptions coincided with a 10.23 MiB larger process tree in this run. The load times cannot isolate the effect of filtering. In the two scripted switch sequences each method won once, with one hit versus zero in each case. Live eviction retains LRU.
+
+## Milestone 6 startup comparison
+
+On milestone-6 pushes, the hosted runner compares the installed development build and the hash-checked v0.1.0 reference in four alternating rounds. Each pair starts from a new profile and then opens the same profile again after the previous process tree exits. The reference predates both filter subscriptions and update checks. These timings cannot isolate one feature. Operating system and engine caches remain warm.
+
+Window timing starts before the test driver launches the program and ends at the first visible main window with the expected new-tab title. The second timer starts at native address entry. It ends when the loopback page title and document completion have both arrived. Both waits poll at five-millisecond intervals, subject to Windows scheduling and driver overhead. Each page must reach the server exactly once and no app update check may start.
+
+`startup.csv` contains all sixteen observations. `startup.json` and `startup.md` contain four means per metric, in milliseconds. Results require four distinct rounds for each build and profile state. Use `environment.json` for the machine, browser engine and development binary hash.

@@ -1,6 +1,6 @@
 # TeaTab security and privacy
 
-TeaTab v0.2.0 is an unsigned early release. It has not undergone a formal security audit.
+The v0.2.0 release and the Milestone 6 development build are unsigned. TeaTab has not undergone a formal security audit.
 
 ## Trust boundary
 
@@ -44,6 +44,12 @@ TeaTab requests SmartScreen reputation checks through `ICoreWebView2Settings8` a
 - [WebView2 reputation checks and Windows settings](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2settings8)
 - [Microsoft privacy documentation for SmartScreen](https://learn.microsoft.com/en-us/legal/microsoft-edge/privacy#smartscreen)
 - [WebView2 differences and Google authentication](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/browser-features#google-authentication)
+
+## Manual update checks in Milestone 6
+
+Only **Check for updates** in a normal window contacts the public release API at `api.github.com/repos/kimo10000/TeaTab/releases/latest`. The publisher sees the connection, repository path and application user agent. The check sends no browsing data, credentials, cookies or profile identifier. It follows no redirects. It reads up to 256 KiB of metadata in a worker and stores only the resulting version or failure in memory.
+
+TeaTab requires a numeric stable tag, the matching repository page and one uploaded setup asset with its expected filename, size range and repository address. It constructs the versioned GitHub page from the tag. Opening that page requires user action and uses normal WebView2 browsing. Release metadata alone cannot authenticate a downloaded binary. TeaTab does not download, launch or install updates through this check.
 
 ## Network filtering
 

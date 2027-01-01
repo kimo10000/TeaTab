@@ -12,6 +12,14 @@ Run the downloaded EXE. This single installer adds TeaTab to the Start menu and 
 
 Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the browser profile and downloaded files on disk. The [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml) also produces a separate application binary for developers with WebView2 already installed.
 
+## Milestone 6 development build
+
+The download above is the stable release. The `milestone-6` branch is **0.3.0-dev**. Its installer always adds a Start menu entry. Setup can add a missing desktop shortcut. Reinstalls remember the selection. Clearing the option leaves an existing shortcut in place.
+
+In a normal window, open **Alt+F → TeaTab updates → Check for updates**. The dialog shows your version and the latest stable version. Choose **Yes** to open its release page. Choose **No** to keep browsing. Reopen the updates menu to view the last successful result in this window. A failed check clears the previous result.
+
+Installation remains manual. Close TeaTab before running a newer setup EXE. The update check uses GitHub independently of filter list refresh. It never runs at launch or in private windows.
+
 ## Everyday controls
 
 | Task | Shortcut |
@@ -135,3 +143,5 @@ cargo build --locked --release
 For a single installer, install Inno Setup 6 and run `pwsh -File .\scripts\Install.ps1` after the static release build. The script downloads the Evergreen bootstrapper, verifies its Microsoft signature and packages `target\setup\TeaTab-Setup.exe`.
 
 For the reproducible comparison, run `pwsh -File .\scripts\Measure.ps1` after building. See the [Windows test checklist](TESTING.md), [privacy and security notes](SECURITY.md) and [long-term spec](SPEC.md).
+
+See the [release history](CHANGELOG.md) and [architecture guide](ARCHITECTURE.md).
