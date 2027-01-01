@@ -143,3 +143,7 @@ The Windows workflow drives the installed TeaTab build. Only the sites are synth
 | Disable filtering before navigating in a fresh normal window | All scripts execute and no block is recorded. Two pairs in reverse order capture load time and private working sets. |
 
 Manual checks cover real sites, revoking an exception, hostnames longer than 80 characters, a second window changing the saved choices, and reloading after re-enabling filtering. Confirm that site permissions and keep-awake rules remain unchanged.
+
+## GitHub release
+
+Only the authorized Milestone 4 merge to main publishes v0.1.0 after the Windows tests. The separate publishing job fetches the setup artifact from that run, verifies its hash, and checks that exactly one executable was uploaded. It then follows the public README download link without authentication and checks the downloaded bytes. An existing tag for another commit stops publication.

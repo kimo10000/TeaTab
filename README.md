@@ -6,7 +6,9 @@ TeaTab is a Rust browser prototype for Windows 10 and 11 x64. The tab strip and 
 
 ## Install
 
-Download and run **TeaTab-Setup.exe**. This single installer adds TeaTab to the Start menu and desktop for the current Windows user. It includes the C runtime and WebView2 loader in the application. On a PC missing Evergreen, setup uses Microsoft's signed bootstrapper to fetch the runtime, which needs an internet connection. The installer itself is unsigned. Keep Windows security checks enabled.
+[**Download TeaTab-Setup.exe for Windows x64**](https://github.com/kimo10000/TeaTab/releases/latest/download/TeaTab-Setup.exe) · [Release notes and checksum](https://github.com/kimo10000/TeaTab/releases/latest)
+
+Run the downloaded EXE. This single installer adds TeaTab to the Start menu and desktop for the current Windows user. It includes the C runtime and WebView2 loader in the application. On a PC missing Evergreen, setup uses Microsoft's signed bootstrapper to fetch the runtime, which needs an internet connection. The installer itself is unsigned. Keep Windows security checks enabled.
 
 Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the browser profile and downloaded files on disk. The [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml) also produces a separate application binary for developers with WebView2 already installed.
 

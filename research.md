@@ -2,6 +2,7 @@
 
 ## 2027-01-01 · Milestone 4
 
+- Match the first public tag to Cargo version 0.1.0. Only the authorized main merge can publish the tested setup EXE. Verify the anonymous download against the installer digest.
 - Share a lazy [adblock-rust](https://crates.io/crates/adblock/0.14.0) engine across the window's controllers. Compile bundled network rules only on eligible traffic. Drop the engine when disabled. This avoids subscriptions and background work in the first build.
 - Observe the original request for unloading first, then evaluate filters within the same [WebResourceRequested](https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/webresourcerequested) handler. Check source kind, method and top-level address before issuing a local response. Preserve unload vetoes, SmartScreen and the host boundary.
 - Measure two matched pairs in opposite order with the same installed executable. Both modes retain request hooks. See [benchmarks](BENCHMARKS.md) for scope.

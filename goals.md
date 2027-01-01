@@ -7,8 +7,9 @@ Integrate network filtering with the existing browser. Follow the [delivery sequ
 - First increment. Use adblock-rust with a small bundled rule set for third-party ads and trackers. Show a window count and a switch. Let the user exempt an exact host without granting any other permission. Keep private choices temporary.
 - Verify the installed browser against a controlled page. Check server requests, script execution, preference persistence and private isolation. Record the net change in page-load time and resident memory with filtering enabled and disabled.
 - Remaining work includes EasyList, EasyPrivacy, custom lists, automatic updates, supported cosmetic filtering, broader site compatibility checks and measurements of full list overhead.
+- Publish the reviewed Milestone 4 build as v0.1.0. Link the single tested Windows installer directly from the README and verify the public download.
 
-Predictive retention, the application updater, signing and publication remain outside this milestone.
+Predictive retention, the application updater and signing remain outside this milestone.
 
 ## 2027-01-01 · Milestone 3 accepted
 
