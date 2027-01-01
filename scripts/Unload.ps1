@@ -3,10 +3,12 @@ function Save-UnloadSample($Process, [string]$Case, [string]$Phase, $Tracked) {
     foreach ($sample in 1..3) {
         Start-Sleep -Milliseconds 1100
         $tree = @(Get-Tree $Process.Id)
-        if ($Process.HasExited -or $Process.Id -notin $tree.IDProcess -or $tree.Count -lt 2) {
+        if ($Process.HasExited -or $tree.Count -lt 2 -or $Process.Id -notin $tree.IDProcess -or
+            !($tree.Name -match '^msedgewebview2')) {
             throw 'Lost the measured process tree during the unload case'
         }
         foreach ($p in $tree) {
+            if ($null -eq $p.WorkingSetPrivate) {throw "Missing private working set in $Case"}
             $Tracked[$p.IDProcess] = $p.ElapsedTime
             [pscustomobject]@{
                 Case=$Case; Phase=$Phase; Sample=$sample; ProcessId=$p.IDProcess

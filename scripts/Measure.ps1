@@ -8,7 +8,8 @@ param(
     [ValidateRange(3,120)][int]$Samples = 5,
     [ValidateRange(3,120)][int]$SettleSeconds = 10,
     [switch]$CaptureWindow,
-    [switch]$ExerciseBudget
+    [switch]$ExerciseBudget,
+    [switch]$PublicSites
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -346,6 +347,7 @@ function Save-Window($Process,[string]$Path) {
 } | ConvertTo-Json | Set-Content "$dir\environment.json"
 . "$PSScriptRoot/Policy.ps1"
 Invoke-PolicyCheck
+Invoke-DeadlineCheck
 . "$PSScriptRoot/Unload.ps1"
 Invoke-UnloadCheck $false
 Invoke-UnloadCheck $true
@@ -389,3 +391,8 @@ $means = foreach ($group in ($totals | Group-Object Browser,Pages,Group)) {
 $means | Export-Csv "$dir\means.csv" -NoTypeInformation
 $means | Format-Table
 Write-Host "Raw samples and results saved in $dir"
+
+if ($PublicSites) {
+    . "$PSScriptRoot/PublicSites.ps1"
+    Invoke-PublicSites
+}
