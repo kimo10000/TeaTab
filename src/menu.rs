@@ -393,6 +393,8 @@ pub const INLINE_FILTER_HOST: usize = 80;
 
 pub enum Tool {
     Subscription(crate::lists::Source),
+    CheckUpdates,
+    ReleasePage,
     ImportList,
     RecoverList,
     RefreshLists,
@@ -600,6 +602,29 @@ pub fn tools(app: &App) -> Result<Option<Tool>> {
     )?;
     if !app.private {
         root.action(&mut items, "&Settings\tCtrl+,", Tool::Settings, false)?;
+        let updates = Menu::new()?;
+        updates.add(
+            MF_GRAYED,
+            0,
+            &format!("Installed   {}", crate::updates::INSTALLED),
+        )?;
+        if app.updates.busy() {
+            updates.add(MF_GRAYED, 0, "Checking GitHub…")?;
+        } else {
+            if let Some(version) = app.updates.latest {
+                updates.add(MF_GRAYED, 0, &format!("Latest stable   {version}"))?;
+                updates.action(
+                    &mut items,
+                    "View &release on GitHub",
+                    Tool::ReleasePage,
+                    false,
+                )?;
+            } else if app.updates.failed {
+                updates.add(MF_GRAYED, 0, "Latest release unavailable")?;
+            }
+            updates.action(&mut items, "&Check for updates…", Tool::CheckUpdates, false)?;
+        }
+        root.submenu("TeaTab &updates", updates)?;
         recovery(app, &root, &mut items)?;
     }
     choose(app, &root, items, app.layout.width - 6.)

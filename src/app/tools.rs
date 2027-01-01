@@ -211,6 +211,36 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn report_update(&mut self) -> Result<()> {
+        if !self.updates.poll() {
+            return Ok(());
+        }
+        let Some(version) = self.updates.latest else {
+            trace_state(0, "update check failed");
+            unsafe {
+                MessageBoxW(
+                    Some(self.hwnd),
+                    w!("TeaTab could not verify the latest release on GitHub. Try again later."),
+                    w!("TeaTab updates"),
+                    MB_ICONWARNING,
+                );
+            }
+            return Ok(());
+        };
+        trace_state(0, "update check complete");
+        let open = unsafe {
+            MessageBoxW(
+                Some(self.hwnd),
+                &HSTRING::from(version.message()),
+                w!("TeaTab updates"),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION,
+            ) == IDYES
+        };
+        if open {
+            self.new_tab(Some(version.page()))?;
+        }
+        Ok(())
+    }
     pub(super) fn tools(&mut self, cmd: Action) -> Result<()> {
         let mut choice = match cmd {
             Action::Private => Some(Tool::Private),
@@ -265,6 +295,19 @@ impl App {
                     trace_state(0, "permissions reset");
                 }
                 _ if self.private => return Ok(()),
+                Tool::CheckUpdates => {
+                    if self
+                        .updates
+                        .begin(self.private, crate::https::latest_release)
+                    {
+                        trace_state(0, "update check started");
+                    }
+                }
+                Tool::ReleasePage => {
+                    if let Some(v) = self.updates.latest {
+                        self.new_tab(Some(v.page()))?;
+                    }
+                }
                 Tool::Subscription(source) => {
                     let edit = if self.lists.status.has(source) {
                         crate::lists::Edit::Remove(source)

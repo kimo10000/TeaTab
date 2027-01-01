@@ -499,6 +499,7 @@ pub struct App {
     pub blocker: Rc<crate::blocking::Blocker>,
     pub trial: Option<crate::retention::Trial>,
     pub lists: crate::subscriptions::Service,
+    pub updates: crate::updates::Checker,
     pub journal: Option<Journal>,
     pub transfers: Vec<downloads::Transfer>,
     session_warning: bool,
@@ -680,6 +681,7 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
             grants: Rc::default(),
             trial: None,
             lists: crate::subscriptions::Service::default(),
+            updates: crate::updates::Checker::default(),
             blocker,
             transfers: Vec::new(),
             history_warning: false,
@@ -1792,6 +1794,7 @@ impl App {
             }
             Event::Memory => {
                 if !self.private {
+                    self.report_update()?;
                     self.lists.poll(&self.dir, &self.blocker);
                     if !self.lists.restoring
                         && let Some(env) = self.waiting_environment.take()
