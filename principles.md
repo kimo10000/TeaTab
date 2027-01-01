@@ -11,4 +11,5 @@ Decisions adopted 2026-12-31. Read this page with [goals](goals.md) and [researc
 7. Bookmark only a committed web address the user chooses. Preserve unrelated links across concurrent edits and refuse to overwrite an unreadable collection. Keep saved titles and URLs out of diagnostics. A bookmark list must make no network requests.
 8. Check InPrivate mode before navigating. Keep private activity outside regular stores. Require explicit permission for origin grants, password saving and session recovery. Never read a saved password. A crash must wait for the user before reconnecting.
 9. Ship one setup file. Verify the Microsoft bootstrapper before embedding it, check the runtime before use and keep user data during uninstall.
-10. Work on branches. A single maintainer lands reviewed changes through the pull request after the checks pass. Stop for owner review after each milestone. Do not push changes directly to main.
+10. Leave navigation, form submissions and unclassified requests to WebView2. Apply network filters only to eligible subresources. Keep the activity guard independent. Count a block only after the runtime accepts the response.
+11. Work on branches. A single maintainer lands reviewed changes through the pull request after the checks pass. Stop for owner review after each milestone. Do not push changes directly to main.

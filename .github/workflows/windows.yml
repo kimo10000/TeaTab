@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    branches: [main, milestone-1, milestone-2, milestone-3]
+    branches: [main, milestone-1, milestone-2, milestone-3, milestone-4]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       TEATAB_DIAGNOSTICS: 1
     defaults:
