@@ -38,7 +38,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: target
-          key: windows-msvc-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}-1
+          key: windows-msvc-static-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}-1
       - name: Check project decisions and browser safeguards
         run: ./scripts/Verify.ps1
       - name: Format
@@ -52,7 +52,11 @@ jobs:
       - name: Confirm clean tests after mutation checks
         run: cargo test --locked
       - name: Release build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --locked --release
+      - name: Build the single-file installer
+        run: ./scripts/Install.ps1
       - name: Store build dependencies
         if: steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
@@ -71,7 +75,17 @@ jobs:
       - name: Exercise native navigation and measure both process trees
         run: |
           $public = $env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/milestone-2'
-          ./scripts/Measure.ps1 -CaptureWindow -ExerciseBudget -PublicSites:$public
+          if ($public) {
+            ./scripts/Measure.ps1 -CaptureWindow -ExerciseBudget -PublicSites
+          } else {
+            ./scripts/TestInstall.ps1
+          }
+      - name: Save Windows setup
+        uses: actions/upload-artifact@v6
+        with:
+          name: TeaTab-Setup
+          path: target/setup/TeaTab-Setup.exe
+          if-no-files-found: error
       - name: Save raw measurements and native screenshots
         if: always()
         uses: actions/upload-artifact@v6
