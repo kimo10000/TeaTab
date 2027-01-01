@@ -169,11 +169,14 @@ public sealed class TeaFixture : IDisposable
             throw new Exception("Could not send native mouse events");
     }
 
-    public static void OpenOptions(IntPtr h) {
+    public static void OpenOptions(IntPtr h) => ToolbarClick(h, 60);
+    public static void OpenBookmarks(IntPtr h) => ToolbarClick(h, 165);
+
+    private static void ToolbarClick(IntPtr h, int inset) {
         var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try {
             if (!GetClientRect(h, out Rect r)) throw new Exception("No client area");
-            Click(h, r.right * 96.0 / GetDpiForWindow(h) - 60, 69);
+            Click(h, r.right * 96.0 / GetDpiForWindow(h) - inset, 69);
         } finally { SetThreadDpiAwarenessContext(old); }
     }
 

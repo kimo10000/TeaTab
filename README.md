@@ -4,13 +4,13 @@
 
 TeaTab is a Rust browser prototype for Windows 10 and 11 x64. The tab strip and toolbar use Win32, Direct2D and DirectWrite. A new tab opens without starting a web engine. The first site starts Microsoft Edge WebView2 Evergreen. All tabs in the window share its environment.
 
-**Milestone 2 review build.** Background pages can wait to load, sleep in place or release their WebView. This unsigned build has no crash recovery or private windows. Closing the last tab exits TeaTab and can lose unsaved work.
+**Milestone 3 preview.** Save bookmarks across restarts. Background pages can wait to load, sleep in place or release their WebView. This unsigned build has no crash recovery or private windows. Closing the last tab exits TeaTab and can lose unsaved work.
 
 ## Run
 
 Install the [Evergreen runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if Windows does not already have it. On a clean PC the MSVC build can also require the [Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
-Open the [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml), select a successful run on `milestone-2`, download `TeaTab-Windows-x64`, extract it and start `TeaTab.exe`. Keep Windows reputation checks enabled.
+Open the [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml), select a successful run on `milestone-3`, download `TeaTab-Windows-x64`, extract it and start `TeaTab.exe`. Keep Windows reputation checks enabled.
 
 | Task | Shortcut |
 |---|---|
@@ -18,6 +18,8 @@ Open the [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflow
 | Enter a website or Google search | Enter in the address bar |
 | Cancel an address edit | Esc |
 | Queue an address or search in a background tab | Ctrl+Shift+Enter in the address bar |
+| Save the current page or remove its bookmark | Ctrl+D |
+| Open the bookmark menu | Star in the address bar or Ctrl+Shift+O |
 | Open performance controls | Click the RAM reading or press Ctrl+Shift+M |
 | Protect the active tab from suspension and unloading, or remove protection | Ctrl+Shift+K |
 | Open or close tab | Ctrl+T or Ctrl+W |
@@ -27,6 +29,12 @@ Open the [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflow
 | Reload | Ctrl+R or F5 |
 
 Click the plus to open a tab. Click its close button or middle-click the tab to close it. The top-right readout covers the TeaTab process and its descendants. See [measurement definitions](BENCHMARKS.md).
+
+## Bookmarks
+
+Open a page and press **Ctrl+D**. A filled star marks a saved address. Click the star to open a bookmark in a new tab. The latest bookmark appears first. **Remove this bookmark** removes the current page. **Delete a bookmark** lets you remove any saved link without visiting it.
+
+Bookmarks belong to the current profile. Starting TeaTab does not visit them. The preview stores up to 512 links or 2 MiB in a local, unencrypted file. It saves the page title and full HTTP or HTTPS address, including query parameters and fragments. Avoid saving temporary sign-in or sharing links containing secrets. See [bookmark storage](SECURITY.md#bookmarks).
 
 ## Managing memory
 

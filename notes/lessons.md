@@ -28,3 +28,8 @@
 - A failed wake left an old suspension ticket valid. The regression test reproduced a late callback putting a protected tab back to sleep. Revoke the ticket on every wake attempt and retry when the runtime cannot confirm it.
 - The balanced default now has a RAM trigger. Explicitly turn it off to test the warm count in isolation.
 - A matching address alone passed a simulated public return with no runtime confirmation. Require title and lifecycle evidence. Reject measurements with missing counters or no WebView2 descendant.
+
+## 2027-01-01 · [[research|Bookmarks]]
+
+- A two-profile test reused the same temporary directory because it used only the process and thread IDs. Give each test profile a unique suffix.
+- A stale empty star and a newly saved record in a second window made Ctrl+D delete the record. Determine the intent from the displayed state, then apply that explicit operation to the latest collection under the lock.

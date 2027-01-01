@@ -95,3 +95,20 @@ On a Windows 10 or 11 desktop also check resizing and scaling between unload and
 | Run the optional public comparison | Check HTTP 200, exact address and an expected title marker before sampling. Require a runtime resume or restore for each sleeping or unloaded tab on return. Reject incomplete pairs. |
 
 On a physical Windows desktop, open the controls with Ctrl+Shift+M. Check keyboard selection, Esc, narrow windows, multiple DPI settings and long hostnames. Confirm a site rule survives switching tabs, leaves a waiting tab unloaded and stops applying after navigation to another host. Confirm a separately protected tab remains protected. Close and restart to check session-only settings.
+
+## Milestone 3 · Bookmarks
+
+The Windows check uses its own loopback server and disposable profile. Three successive launches exercise the real menu, file operations and WebView2 navigation.
+
+| Action | Required evidence |
+|---|---|
+| Load a page without saving | No bookmark file exists. |
+| Save a fragment link and a second page from the star menu | Two entries appear with the expected titles and the newer link first. |
+| Restart in the same profile without URLs | The blank tab appears. No additional document request occurs. |
+| Open the older entry | One navigation opens a second tab. The committed URL retains its fragment. |
+| Remove the active entry, then delete the other one from the submenu | No page reloads. Only the format header remains. Closing the new tab reveals the original blank tab. |
+| Replace the test list with an incomplete file and restart | Navigation remains functional. Opening bookmarks reports an error and preserves the damaged file. |
+
+Unit tests cover profile isolation, duplicate saves, conflicting changes across windows, failed replacement, invalid URL schemes, malformed records, oversized input and untrusted title handling. Mutation checks exercise address validation, removal and stale state.
+
+On Windows 10 and 11, check Ctrl+D with page focus and with a draft in the address field. Hold the keys and confirm only one toggle. Open Ctrl+Shift+O, dismiss with Esc and check keyboard navigation at multiple DPI settings. Reopen a bookmarked unloaded page from the menu and confirm the existing unloaded tab is preserved.

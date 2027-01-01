@@ -346,6 +346,8 @@ function Save-Window($Process,[string]$Path) {
     exerciseBudgetOnEvenRounds = [bool]$ExerciseBudget
 } | ConvertTo-Json | Set-Content "$dir\environment.json"
 . "$PSScriptRoot/Policy.ps1"
+. "$PSScriptRoot/Bookmarks.ps1"
+Invoke-BookmarkCheck
 Invoke-PolicyCheck
 Invoke-DeadlineCheck
 . "$PSScriptRoot/Unload.ps1"

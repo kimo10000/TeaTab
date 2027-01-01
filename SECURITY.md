@@ -39,3 +39,9 @@ A fresh controller navigates to the saved HTTP or HTTPS address using the same p
 Host exceptions are exact normalized hostnames held in the current window. They affect suspension and unloading only. They never enable camera, microphone, capture or other web permissions. A mode switch can enable unloading at any time, so request guards start with the first navigation even in Performance mode.
 
 Automatic sizing reads local physical memory counters. Diagnostics can include memory values and policy settings. They omit site rules, URLs and page titles. The optional public benchmark opens a fixed set of HTTPS pages in fresh temporary profiles. The websites receive ordinary browser requests. The driver checks titles in memory and retains numeric IDs and status events. It never captures public-page screenshots or depends on accounts.
+
+## Bookmarks
+
+The star menu and Ctrl+D save a page title and the committed web address, including query and fragment, in `%LOCALAPPDATA%\TeaTab\Profile\bookmarks.tsv` by default. An explicit test profile uses its own file. The file is plain UTF-8. Anyone able to read this profile can read saved links. Avoid bookmarking secret-bearing URLs. Removing a bookmark changes the list only. WebView2 manages cookies, cache and browsing data separately.
+
+TeaTab checks the file version, size, duplicate URLs and allowed schemes before editing or navigating. It rejects URLs with embedded credentials. The host shows the origin separately from the title and escapes menu shortcuts. Unsupported data is left intact. Close other instances and back up the file before investigating a read error. Updates use a local writer lock and a temporary file in the profile. Bookmark diagnostics contain event names and numeric tab IDs.
