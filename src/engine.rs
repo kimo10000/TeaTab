@@ -4,6 +4,7 @@ use crate::{
     activity::Activity,
     app::{Event, enqueue, shortcut},
     navigation,
+    permissions::{Grants, Permission},
 };
 use std::{path::PathBuf, rc::Rc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -15,15 +16,18 @@ use windows::{
 pub type Environment = ICoreWebView2Environment;
 pub type Controller = ICoreWebView2Controller;
 
-pub fn start(hwnd: HWND) -> Result<()> {
-    let profile = std::env::var_os("TEATAB_PROFILE_DIR")
+pub fn profile() -> Result<PathBuf> {
+    std::env::var_os("TEATAB_PROFILE_DIR")
         .map(PathBuf::from)
         .or_else(|| {
             std::env::var_os("LOCALAPPDATA")
                 .map(|p| PathBuf::from(p).join("TeaTab").join("Profile"))
         })
-        .ok_or_else(|| Error::new(E_FAIL, "Missing LocalAppData"))?;
-    std::fs::create_dir_all(&profile)?;
+        .ok_or_else(|| Error::new(E_FAIL, "Missing LocalAppData"))
+}
+
+pub fn start(hwnd: HWND, profile: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(profile)?;
     let callback =
         CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |status, env| {
             enqueue(
@@ -42,7 +46,7 @@ pub fn start(hwnd: HWND) -> Result<()> {
     }
 }
 
-pub fn open(env: &Environment, hwnd: HWND, id: u64) -> Result<()> {
+pub fn open(env: &Environment, hwnd: HWND, id: u64, private: bool) -> Result<()> {
     let callback = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
         move |status, controller| {
             enqueue(
@@ -55,7 +59,27 @@ pub fn open(env: &Environment, hwnd: HWND, id: u64) -> Result<()> {
             Ok(())
         },
     ));
-    unsafe { env.CreateCoreWebView2Controller(hwnd, &callback) }
+    unsafe {
+        if private {
+            let runtime = env.cast::<ICoreWebView2Environment10>()?;
+            let options = runtime.CreateCoreWebView2ControllerOptions()?;
+            options.SetIsInPrivateModeEnabled(true)?;
+            runtime.CreateCoreWebView2ControllerWithOptions(hwnd, &options, &callback)
+        } else {
+            env.CreateCoreWebView2Controller(hwnd, &callback)
+        }
+    }
+}
+
+fn permission(kind: COREWEBVIEW2_PERMISSION_KIND) -> Option<Permission> {
+    Some(match kind {
+        COREWEBVIEW2_PERMISSION_KIND_CAMERA => Permission::Camera,
+        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE => Permission::Microphone,
+        COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION => Permission::Location,
+        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => Permission::Notifications,
+        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => Permission::Clipboard,
+        _ => return None,
+    })
 }
 
 pub struct Page {
@@ -77,7 +101,14 @@ impl Drop for Page {
 }
 
 impl Page {
-    pub fn new(controller: Controller, hwnd: HWND, id: u64) -> Result<Self> {
+    pub fn new(
+        controller: Controller,
+        hwnd: HWND,
+        id: u64,
+        private: bool,
+        passwords: bool,
+        grants: Rc<Grants>,
+    ) -> Result<Self> {
         unsafe {
             let web = controller.CoreWebView2()?;
             let page = Self {
@@ -92,7 +123,13 @@ impl Page {
             settings.SetIsWebMessageEnabled(false)?;
             settings.SetAreHostObjectsAllowed(false)?;
             let form = settings.cast::<ICoreWebView2Settings4>()?;
-            form.SetIsPasswordAutosaveEnabled(false)?;
+            let profile = web.cast::<ICoreWebView2_13>()?.Profile()?;
+            let mut isolated = BOOL::default();
+            profile.IsInPrivateModeEnabled(&mut isolated)?;
+            if isolated.as_bool() != private {
+                return Err(Error::new(E_FAIL, "Profile isolation unavailable"));
+            }
+            page.passwords(!private && passwords)?;
             form.SetIsGeneralAutofillEnabled(false)?;
             let rep = settings.cast::<ICoreWebView2Settings8>()?;
             rep.SetIsReputationCheckingRequired(true)?;
@@ -123,12 +160,67 @@ impl Page {
                 )?;
             let guard = page.activity.clone();
             web.add_PermissionRequested(
-                &PermissionRequestedEventHandler::create(Box::new(move |_, a| {
+                &PermissionRequestedEventHandler::create(Box::new(move |sender, a| {
                     guard.block();
                     if let Some(a) = a {
+                        a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
                         a.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?
                             .SetSavesInProfile(false)?;
-                        a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                        let allowed = (|| -> Result<bool> {
+                            let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                            a.PermissionKind(&mut kind)?;
+                            let (Some(kind), Some(sender)) = (permission(kind), sender) else {
+                                return Ok(false);
+                            };
+                            let mut p = PWSTR::null();
+                            a.Uri(&mut p)?;
+                            let request = take_pwstr(p);
+                            let mut p = PWSTR::null();
+                            sender.Source(&mut p)?;
+                            Ok(grants.allowed(&take_pwstr(p), &request, kind))
+                        })()
+                        .unwrap_or(false);
+                        if allowed {
+                            a.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                        }
+                        super::app::trace_state(
+                            id,
+                            if allowed {
+                                "permission allowed"
+                            } else {
+                                "permission denied"
+                            },
+                        );
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            let guard = page.activity.clone();
+            web.cast::<ICoreWebView2_4>()?.add_DownloadStarting(
+                &DownloadStartingEventHandler::create(Box::new(move |_, args| {
+                    guard.block();
+                    if let Some(args) = args {
+                        enqueue(hwnd, Event::Download(args.DownloadOperation()?));
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_ProcessFailed(
+                &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(a) = args {
+                        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                        a.ProcessFailedKind(&mut kind)?;
+                        match kind {
+                            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
+                                enqueue(hwnd, Event::Failed(id, true))
+                            }
+                            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
+                                enqueue(hwnd, Event::Failed(id, false))
+                            }
+                            _ => {}
+                        }
                     }
                     Ok(())
                 })),
@@ -248,6 +340,48 @@ impl Page {
             )?;
             Ok(page)
         }
+    }
+
+    pub fn passwords(&self, enable: bool) -> Result<()> {
+        unsafe {
+            let settings = self.web.Settings()?.cast::<ICoreWebView2Settings4>()?;
+            settings.SetIsPasswordAutosaveEnabled(enable)?;
+            let mut effective = BOOL::default();
+            settings.IsPasswordAutosaveEnabled(&mut effective)?;
+            if effective.as_bool() != enable {
+                return Err(Error::new(E_FAIL, "Password prompts unavailable"));
+            }
+            Ok(())
+        }
+    }
+
+    pub fn clear(&self, hwnd: HWND, passwords: bool) -> Result<()> {
+        let callback = ClearBrowsingDataCompletedHandler::create(Box::new(move |status| {
+            enqueue(hwnd, Event::Cleared(passwords, status.is_ok()));
+            Ok(())
+        }));
+        let kind = if passwords {
+            COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE
+        } else {
+            COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY
+        };
+        unsafe {
+            self.web
+                .cast::<ICoreWebView2_13>()?
+                .Profile()?
+                .cast::<ICoreWebView2Profile2>()?
+                .ClearBrowsingData(kind, &callback)
+        }
+    }
+    pub fn download_dialog(&self) -> Result<()> {
+        unsafe {
+            self.web
+                .cast::<ICoreWebView2_9>()?
+                .OpenDefaultDownloadDialog()
+        }
+    }
+    pub fn verified_get(&self, url: &str) -> bool {
+        self.activity.verified_get(url)
     }
 
     pub fn show(&self, rect: RECT, visible: bool) -> Result<()> {

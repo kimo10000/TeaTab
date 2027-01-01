@@ -2,8 +2,11 @@
 //! are accepted, never WM_COMMAND data supplied to the browser window.
 use crate::{
     app::App,
+    bookmarks::Bookmark,
     budget::{Budget, MIB},
+    downloads,
     lifecycle::{Mode, Policy},
+    permissions::Permission,
     sites,
 };
 use std::time::Duration;
@@ -37,13 +40,7 @@ impl Menu {
         unsafe { AppendMenuW(self.0, flags, id, &HSTRING::from(text)) }
     }
 
-    fn action(
-        &self,
-        items: &mut Vec<Choice>,
-        name: &str,
-        choice: Choice,
-        selected: bool,
-    ) -> Result<()> {
+    fn action<T>(&self, items: &mut Vec<T>, name: &str, choice: T, selected: bool) -> Result<()> {
         items.push(choice);
         self.add(
             if selected { MF_CHECKED } else { MF_STRING },
@@ -63,6 +60,10 @@ impl Menu {
             policy.mode = Mode::Custom;
             child.action(items, &label, Choice::Policy(policy), selected)?;
         }
+        self.submenu(name, child)
+    }
+
+    fn submenu(&self, name: &str, child: Self) -> Result<()> {
         self.add(MF_POPUP, child.0.0 as usize, name)?;
         // The parent now owns and destroys the submenu.
         std::mem::forget(child);
@@ -230,8 +231,116 @@ pub fn show(app: &App, current: Policy, custom: Policy) -> Result<Option<Choice>
             tab.site_protected,
         )?;
     }
+    choose(app, &root, items, app.layout.width - 11.)
+}
+
+pub enum BookmarkChoice {
+    Save,
+    Remove(usize),
+    Open(usize),
+    Move(Option<String>),
+    Import,
+    Export,
+}
+
+pub fn bookmarks(
+    app: &App,
+    current: Option<&Bookmark>,
+    saved: Option<usize>,
+) -> Result<Option<BookmarkChoice>> {
+    let root = Menu::new()?;
+    let mut items = Vec::new();
+    if let Some(index) = saved {
+        root.action(
+            &mut items,
+            "&Remove this bookmark\tCtrl+D",
+            BookmarkChoice::Remove(index),
+            false,
+        )?;
+    } else if current.is_some() {
+        root.action(
+            &mut items,
+            "&Bookmark this page\tCtrl+D",
+            BookmarkChoice::Save,
+            false,
+        )?;
+    } else {
+        root.add(MF_GRAYED, 0, "Bookmark this page\tCtrl+D")?;
+    }
+    root.add(MF_SEPARATOR, 0, "")?;
+    if app.bookmarks.is_empty() {
+        root.add(MF_GRAYED, 0, "No bookmarks yet")?;
+    } else {
+        root.add(MF_GRAYED, 0, "Open in a new tab")?;
+        let remove = Menu::new()?;
+        let mut folders = std::collections::BTreeMap::new();
+        for (i, bookmark) in app.bookmarks.iter().enumerate() {
+            let mut label = bookmark.label();
+            if i < 9 {
+                label = format!("&{}   {label}", i + 1);
+            }
+            if !bookmark.folder.is_empty() && !folders.contains_key(&bookmark.folder) {
+                folders.insert(&bookmark.folder, Menu::new()?);
+            }
+            let list = folders.get(&bookmark.folder).unwrap_or(&root);
+            list.action(
+                &mut items,
+                &label,
+                BookmarkChoice::Open(i),
+                saved == Some(i),
+            )?;
+            remove.action(&mut items, &label, BookmarkChoice::Remove(i), false)?;
+        }
+        let destinations = Menu::new()?;
+        destinations.action(
+            &mut items,
+            "&New folder…",
+            BookmarkChoice::Move(None),
+            false,
+        )?;
+        destinations.action(
+            &mut items,
+            "&Unfiled",
+            BookmarkChoice::Move(Some(String::new())),
+            false,
+        )?;
+        for (name, links) in folders {
+            let label = name.replace('&', "&&");
+            root.submenu(&label, links)?;
+            destinations.action(
+                &mut items,
+                &label,
+                BookmarkChoice::Move(Some(name.clone())),
+                saved.is_some_and(|i| app.bookmarks[i].folder == *name),
+            )?;
+        }
+        if saved.is_some() {
+            root.submenu("&Move this bookmark", destinations)?;
+        }
+        root.add(MF_SEPARATOR, 0, "")?;
+        root.submenu("&Delete a bookmark", remove)?;
+    }
+    root.add(MF_SEPARATOR, 0, "")?;
+    root.action(
+        &mut items,
+        "&Import TeaTab bookmarks…",
+        BookmarkChoice::Import,
+        false,
+    )?;
+    if !app.bookmarks.is_empty() {
+        root.action(
+            &mut items,
+            "&Export TeaTab bookmarks…",
+            BookmarkChoice::Export,
+            false,
+        )?;
+    }
+    choose(app, &root, items, app.layout.star().right)
+}
+
+fn choose<T>(app: &App, root: &Menu, mut items: Vec<T>, right: f32) -> Result<Option<T>> {
     let mut point = POINT {
-        x: app.layout.px(app.layout.width - 11.),
+        x: app.layout.px(right),
         y: app.layout.px(88.),
     };
     unsafe {
@@ -252,4 +361,274 @@ pub fn show(app: &App, current: Policy, custom: Policy) -> Result<Option<Choice>
             None
         })
     }
+}
+
+pub enum Tool {
+    Private,
+    History,
+    Downloads,
+    Bookmarks,
+    Memory,
+    Settings,
+    ToggleHistory,
+    RestoreSetting,
+    Passwords,
+    ClearPasswords,
+    ClearRuntime,
+    Recover,
+    Discard,
+    Grant(String, Permission),
+    ResetGrants,
+    Visit(String),
+    DeleteVisit(String),
+    ClearList,
+    Transfer(usize, downloads::Command),
+    BrowserDownloads,
+    ClearDownloads,
+}
+
+pub fn tools(app: &App) -> Result<Option<Tool>> {
+    let root = Menu::new()?;
+    let mut items = Vec::new();
+    root.add(
+        MF_GRAYED,
+        0,
+        if app.private {
+            "TeaTab   ·   Private window"
+        } else {
+            "TeaTab"
+        },
+    )?;
+    root.action(
+        &mut items,
+        "New &private window\tCtrl+Shift+N",
+        Tool::Private,
+        false,
+    )?;
+    if !app.private {
+        root.action(
+            &mut items,
+            "&Bookmarks\tCtrl+Shift+O",
+            Tool::Bookmarks,
+            false,
+        )?;
+        root.action(&mut items, "&History\tCtrl+H", Tool::History, false)?;
+    }
+    root.action(&mut items, "&Downloads\tCtrl+J", Tool::Downloads, false)?;
+    root.add(MF_SEPARATOR, 0, "")?;
+    let grants = Menu::new()?;
+    if let Some(key) = app.page_origin().filter(|k| k.len() <= 92) {
+        grants.add(MF_GRAYED, 0, &key.replace('&', "&&"))?;
+        grants.add(MF_GRAYED, 0, "Allow in this window")?;
+        for (label, kind) in [
+            ("&Camera", Permission::Camera),
+            ("&Microphone", Permission::Microphone),
+            ("&Location", Permission::Location),
+            ("&Notifications", Permission::Notifications),
+            ("&Read clipboard", Permission::Clipboard),
+        ] {
+            grants.action(
+                &mut items,
+                label,
+                Tool::Grant(key.clone(), kind),
+                app.grants.allowed(&key, &key, kind),
+            )?;
+        }
+    } else {
+        grants.add(MF_GRAYED, 0, "Open a secure page first")?;
+    }
+    grants.add(MF_SEPARATOR, 0, "")?;
+    grants.action(
+        &mut items,
+        "Re&voke all in this window",
+        Tool::ResetGrants,
+        false,
+    )?;
+    root.submenu("Site &access", grants)?;
+    root.action(
+        &mut items,
+        "&Memory and performance\tCtrl+Shift+M",
+        Tool::Memory,
+        false,
+    )?;
+    if !app.private {
+        root.action(&mut items, "&Settings\tCtrl+,", Tool::Settings, false)?;
+        recovery(app, &root, &mut items)?;
+    }
+    choose(app, &root, items, app.layout.width - 6.)
+}
+
+fn recovery(app: &App, root: &Menu, items: &mut Vec<Tool>) -> Result<()> {
+    if let Some(saved) = app.pending() {
+        root.add(MF_SEPARATOR, 0, "")?;
+        let label = if saved.clean {
+            "&Reopen saved session"
+        } else {
+            "&Recover after crash"
+        };
+        root.action(
+            items,
+            &format!("{label}   ·   {} tabs", saved.tabs.len()),
+            Tool::Recover,
+            false,
+        )?;
+        root.action(items, "Dis&card saved session…", Tool::Discard, false)?;
+    }
+    Ok(())
+}
+
+pub fn settings(app: &App) -> Result<Option<Tool>> {
+    let root = Menu::new()?;
+    let mut items = Vec::new();
+    let prefs = &app.prefs;
+    root.add(MF_GRAYED, 0, "Settings   ·   This profile")?;
+    root.action(
+        &mut items,
+        "Save browsing &history",
+        Tool::ToggleHistory,
+        prefs.history,
+    )?;
+    if app.journal.is_some() {
+        root.action(
+            &mut items,
+            "&Restore tabs on startup",
+            Tool::RestoreSetting,
+            prefs.restore,
+        )?;
+    } else {
+        root.add(MF_GRAYED, 0, "Recovery unavailable in this window")?;
+    }
+    if app.tabs.iter().any(|t| t.page.is_some()) {
+        root.action(
+            &mut items,
+            "Offer to save &passwords",
+            Tool::Passwords,
+            prefs.passwords,
+        )?;
+    }
+    root.action(&mut items, "&Memory and performance", Tool::Memory, false)?;
+    root.add(MF_SEPARATOR, 0, "")?;
+    if app.tabs.iter().any(|t| t.page.is_some()) {
+        root.action(
+            &mut items,
+            "Clear WebView2 browsing &data (history only)…",
+            Tool::ClearRuntime,
+            false,
+        )?;
+        root.action(
+            &mut items,
+            "D&elete saved passwords…",
+            Tool::ClearPasswords,
+            false,
+        )?;
+    } else {
+        root.add(MF_GRAYED, 0, "Open a page to manage WebView2 data")?;
+    }
+    choose(app, &root, items, app.layout.width - 6.)
+}
+
+pub fn history(app: &App, visits: &[Bookmark]) -> Result<Option<Tool>> {
+    let root = Menu::new()?;
+    let mut items = Vec::new();
+    root.add(
+        MF_GRAYED,
+        0,
+        if app.prefs.history {
+            "History   ·   Most recent first"
+        } else {
+            "History   ·   Recording paused"
+        },
+    )?;
+    root.action(
+        &mut items,
+        "&Save browsing history",
+        Tool::ToggleHistory,
+        app.prefs.history,
+    )?;
+    if visits.is_empty() {
+        root.add(MF_GRAYED, 0, "No recent pages")?;
+    } else {
+        let remove = Menu::new()?;
+        for (i, link) in visits.iter().enumerate() {
+            let label = if i < 9 {
+                format!("&{}   {}", i + 1, link.label())
+            } else {
+                link.label()
+            };
+            remove.action(
+                &mut items,
+                &label,
+                Tool::DeleteVisit(link.url.clone()),
+                false,
+            )?;
+        }
+        root.submenu("&Delete an entry", remove)?;
+        root.action(&mut items, "&Clear TeaTab history…", Tool::ClearList, false)?;
+        root.add(MF_SEPARATOR, 0, "")?;
+        for (i, link) in visits.iter().enumerate() {
+            let label = if i < 9 {
+                format!("&{}   {}", i + 1, link.label())
+            } else {
+                link.label()
+            };
+            root.action(&mut items, &label, Tool::Visit(link.url.clone()), false)?;
+        }
+    }
+    choose(app, &root, items, app.layout.width - 6.)
+}
+
+pub fn downloads(app: &App) -> Result<Option<Tool>> {
+    let root = Menu::new()?;
+    let mut items = Vec::new();
+    root.add(MF_GRAYED, 0, "Downloads   ·   This window")?;
+    if app.tabs[app.active].page.is_some() {
+        root.action(
+            &mut items,
+            "Open &browser downloads",
+            Tool::BrowserDownloads,
+            false,
+        )?;
+    }
+    if app.transfers.is_empty() {
+        root.add(MF_GRAYED, 0, "No transfers yet")?;
+    } else {
+        let mut ordinal = 0;
+        for (i, op) in app.transfers.iter().enumerate().rev() {
+            let Ok(info) = downloads::status(op) else {
+                root.add(MF_GRAYED, 0, "Transfer unavailable")?;
+                continue;
+            };
+            if info.active || info.resumable {
+                let task = Menu::new()?;
+                let (label, cmd) = if info.active {
+                    ("&Pause", downloads::Command::Pause)
+                } else {
+                    ("&Resume", downloads::Command::Resume)
+                };
+                task.action(&mut items, label, Tool::Transfer(i, cmd), false)?;
+                task.action(
+                    &mut items,
+                    "&Cancel",
+                    Tool::Transfer(i, downloads::Command::Cancel),
+                    false,
+                )?;
+                ordinal += 1;
+                let caption = if ordinal <= 9 {
+                    format!("&{ordinal}   {}", info.caption)
+                } else {
+                    info.caption
+                };
+                root.submenu(&caption, task)?;
+            } else {
+                root.add(MF_GRAYED, 0, &info.caption)?;
+            }
+        }
+        root.action(
+            &mut items,
+            "&Clear finished items",
+            Tool::ClearDownloads,
+            false,
+        )?;
+    }
+    choose(app, &root, items, app.layout.width - 6.)
 }

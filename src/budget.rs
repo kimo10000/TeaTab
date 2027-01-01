@@ -1,7 +1,7 @@
 //! All limits refer to private resident bytes in the whole browser tree.
 pub const MIB: usize = 1 << 20;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Budget {
     Automatic,
     Fixed(usize),

@@ -18,6 +18,8 @@ public sealed class TeaFixture : IDisposable
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public int Visits(string path) => seen.TryGetValue(path, out var n) ? n : 0;
     public volatile bool Unavailable;
+    public volatile bool SlowTransferDone;
+    public readonly string DownloadName = "teatab-" + Guid.NewGuid().ToString("N") + ".txt";
 
     public TeaFixture() {
         listener.Start();
@@ -72,6 +74,29 @@ public sealed class TeaFixture : IDisposable
                         "<h2 style='margin-top:685px'>Reading position</h2><script>addEventListener('load',()=>{new Image().src='/ready/" + test + "'})</script>";
                 } else if (path.StartsWith("/ready/") || path.StartsWith("/check/")) {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
+                } else if (path == "/seed") {
+                    html = "<!doctype html><script>localStorage.setItem('tea','regular');document.title='Fixture 90'</script>";
+                } else if (path == "/isolation") {
+                    html = "<!doctype html><script>document.title=localStorage.getItem('tea')?'Fixture 90':'Fixture 91';localStorage.setItem('tea','isolated')</script>";
+                } else if (path == "/permission") {
+                    html = "<!doctype html><title>Fixture 92</title><script>navigator.geolocation.getCurrentPosition(()=>{},()=>{},{timeout:1500})</script>";
+                } else if (path == "/slow-download") {
+                    seen.AddOrUpdate(path,1,(_,n)=>n+1);
+                    var header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Disposition: attachment; filename=slow-" + DownloadName + "\r\nConnection: close\r\nContent-Length: 4194304\r\n\r\n");
+                    var block = Encoding.ASCII.GetBytes(new string('t',8192));
+                    stream.Write(header,0,header.Length);
+                    try {
+                        for(int n=0;n<512;n++){
+                            stream.Write(block,0,block.Length);
+                            System.Threading.Thread.Sleep(30);
+                        }
+                    } finally {SlowTransferDone=true;}
+                    return;
+                } else if (path == "/download") {
+                    seen.AddOrUpdate(path,1,(_,n)=>n+1);
+                    byte[] payload = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Disposition: attachment; filename=" + DownloadName + "\r\nConnection: close\r\nContent-Length: 6\r\n\r\nTeaTab");
+                    stream.Write(payload,0,payload.Length);
+                    return;
                 } else if (path == "/drop") {
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
                     return; // close the socket without returning an HTTP response
@@ -169,11 +194,15 @@ public sealed class TeaFixture : IDisposable
             throw new Exception("Could not send native mouse events");
     }
 
-    public static void OpenOptions(IntPtr h) {
+    public static void OpenTools(IntPtr h) => ToolbarClick(h, 23);
+    public static void OpenOptions(IntPtr h) => ToolbarClick(h, 60);
+    public static void OpenBookmarks(IntPtr h) => ToolbarClick(h, 165);
+
+    private static void ToolbarClick(IntPtr h, int inset) {
         var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try {
             if (!GetClientRect(h, out Rect r)) throw new Exception("No client area");
-            Click(h, r.right * 96.0 / GetDpiForWindow(h) - 60, 69);
+            Click(h, r.right * 96.0 / GetDpiForWindow(h) - inset, 69);
         } finally { SetThreadDpiAwarenessContext(old); }
     }
 

@@ -1,8 +1,10 @@
 # Loaded by Measure.ps1. The same isolated app driver is used for public cases.
 Add-Type -Path "$PSScriptRoot/WindowTest.cs"
 
-function Invoke-TestWindow([string]$Name,[string[]]$Arguments,[scriptblock]$Scenario) {
-    $profile = Join-Path ([IO.Path]::GetTempPath()) ("TeaTab-test-" + [guid]::NewGuid().ToString('N'))
+function Invoke-TestWindow([string]$Name,[string[]]$Arguments,[scriptblock]$Scenario,[string]$SharedProfile) {
+    $profile = if ($SharedProfile) { $SharedProfile } else {
+        Join-Path ([IO.Path]::GetTempPath()) ("TeaTab-test-" + [guid]::NewGuid().ToString('N'))
+    }
     $driver = [TeaWindow]::new($TeaTab, $profile, $Arguments)
     $proc = $driver.Browser
     $clean = $false
@@ -29,7 +31,7 @@ function Invoke-TestWindow([string]$Name,[string[]]$Arguments,[scriptblock]$Scen
         $driver.Dispose()
         $driver.Trace | Set-Content (Join-Path $dir "$Name.log")
         if (!$clean) {Write-Host $driver.Trace}
-        if ($clean -and (Test-Path -LiteralPath $profile)) {Remove-Item -LiteralPath $profile -Recurse -Force}
+        if ($clean -and !$SharedProfile -and (Test-Path -LiteralPath $profile)) {Remove-Item -LiteralPath $profile -Recurse -Force}
     }
 }
 

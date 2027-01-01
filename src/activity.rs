@@ -1,5 +1,5 @@
-//! Controller-local vetoes are sticky. No URL, body, header or field contents
-//! are retained. Missing event support permanently vetoes automatic unloading.
+//! Controller-local vetoes are sticky. Keep only transient GET evidence here.
+//! Missing event support permanently vetoes automatic unloading.
 use std::{cell::Cell, rc::Rc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{Interface, PWSTR, Result, w};
@@ -10,6 +10,7 @@ pub struct Activity {
     started: Cell<bool>,
     document_get: Cell<bool>,
     success: Cell<bool>,
+    pending_get: crate::navigation::Document,
 }
 
 impl Activity {
@@ -28,6 +29,7 @@ impl Activity {
             self.block();
         }
         self.success.set(false);
+        self.pending_get.start();
     }
 
     pub fn completed(&self, ok: bool) {
@@ -54,16 +56,28 @@ impl Activity {
         }
     }
 
+    pub fn verified_get(&self, url: &str) -> bool {
+        self.pending_get.matches(url)
+    }
+
     fn request(&self, args: &ICoreWebView2WebResourceRequestedEventArgs) -> Result<()> {
-        if self.veto.get() {
-            return Ok(());
-        }
         unsafe {
             let mut kind = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
             args.ResourceContext(&mut kind)?;
+            if self.veto.get() && kind != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
+                return Ok(());
+            }
+            let request = args.Request()?;
             let mut method = PWSTR::null();
-            args.Request()?.Method(&mut method)?;
-            self.observe(kind, &take_pwstr(method));
+            request.Method(&mut method)?;
+            let method = take_pwstr(method);
+            if kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
+                let mut p = PWSTR::null();
+                request.Uri(&mut p)?;
+                let address = take_pwstr(p);
+                self.pending_get.observe(&method, &address);
+            }
+            self.observe(kind, &method);
         }
         Ok(())
     }
@@ -78,6 +92,7 @@ impl Activity {
                         .as_ref()
                         .is_none_or(|args| guard.request(args).is_err())
                     {
+                        guard.pending_get.observe("", "");
                         guard.block();
                     }
                     Ok(())
@@ -106,14 +121,6 @@ impl Activity {
             let guard = self.clone();
             observer.add_FrameCreated(
                 &FrameCreatedEventHandler::create(Box::new(move |_, _| {
-                    guard.block();
-                    Ok(())
-                })),
-                &mut token,
-            )?;
-            let guard = self.clone();
-            observer.add_DownloadStarting(
-                &DownloadStartingEventHandler::create(Box::new(move |_, _| {
                     guard.block();
                     Ok(())
                 })),

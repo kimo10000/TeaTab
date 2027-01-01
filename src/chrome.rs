@@ -111,7 +111,16 @@ impl Layout {
         }
     }
     fn memory(&self) -> Rect {
-        rect(self.width - 135., 54., 124., 31.)
+        rect(self.width - 136., 54., 92., 31.)
+    }
+    fn tools(&self) -> Rect {
+        rect(self.width - 39., 54., 31., 31.)
+    }
+    fn recover(&self) -> Rect {
+        rect(self.width / 2. - 143., self.center() + 85., 286., 33.)
+    }
+    pub fn star(&self) -> Rect {
+        rect(self.address().right - 34., 54., 30., 30.)
     }
     fn address(&self) -> Rect {
         rect(120., 51., self.width - 266., 37.)
@@ -163,6 +172,18 @@ impl Layout {
             if enabled && contains(rect, x, y) {
                 return Some(cmd);
             }
+        }
+        if contains(self.tools(), x, y) {
+            return Some(Action::Tools);
+        }
+        if app.pending().is_some()
+            && app.tabs[app.active].url.is_empty()
+            && contains(self.recover(), x, y)
+        {
+            return Some(Action::Recover);
+        }
+        if !app.private && contains(self.star(), x, y) {
+            return Some(Action::Bookmarks);
         }
         if contains(self.memory(), x, y) {
             return Some(Action::Options);
@@ -302,7 +323,11 @@ impl Canvas {
             self.target.BeginDraw();
             self.target.Clear(Some(&rgb(0xfffbf6)));
         }
-        self.fill(rect(0., 0., w, 46.), 0., 0xf0e6dd);
+        self.fill(
+            rect(0., 0., w, 46.),
+            0.,
+            if app.private { 0xe6e1f8 } else { 0xf0e6dd },
+        );
         self.fill(rect(0., 45., w, TOP - 45.), 0., WHITE);
         self.fill(rect(0., TOP - 1., w, 1.), 0., LINE);
         for k in 0..strip.count {
@@ -392,6 +417,27 @@ impl Canvas {
             WHITE,
         );
         self.text("\u{e721}", rect(123., 52., 30., 35.), &self.glyph, FAINT);
+        let star = l.star();
+        if app.private {
+            self.fill(star, 8., 0xf1edff);
+            self.text("\u{e72e}", star, &self.glyph, 0x5c4695);
+        } else {
+            if app.hover == Some(Action::Bookmarks) {
+                self.fill(star, 8., HOVER);
+            }
+            let saved = app.bookmarks.iter().any(|b| b.url == selected.url);
+            self.text(
+                if saved { "\u{e735}" } else { "\u{e734}" },
+                star,
+                &self.glyph,
+                if saved { BRAND } else { FAINT },
+            );
+        }
+        let menu = l.tools();
+        if app.hover == Some(Action::Tools) {
+            self.fill(menu, 8., HOVER);
+        }
+        self.text("\u{e712}", menu, &self.glyph, INK);
         let chip = l.memory();
         self.fill(
             chip,
@@ -402,14 +448,12 @@ impl Canvas {
                 0xfcf1e7
             },
         );
-        let mut text = chip;
-        text.right -= 12.;
-        self.text(&app.reading, text, &self.center, BRAND);
-        for i in 0..4 {
-            let d = i as f32;
-            self.fill(rect(chip.right - 16. + d, 68. + d, 1.5, 1.5), 0.5, BRAND);
-            self.fill(rect(chip.right - 10. - d, 68. + d, 1.5, 1.5), 0.5, BRAND);
-        }
+        let reading = app
+            .reading
+            .replace(" MiB RAM", " MiB")
+            .replace(" MiB commit", " MiB C")
+            .replace("RAM unavailable", "RAM —");
+        self.text(&reading, chip, &self.center, BRAND);
         if selected.page.is_none() {
             let x = w / 2.;
             let y = l.center();
@@ -422,6 +466,39 @@ impl Canvas {
             );
             if selected.url.is_empty() {
                 let r = l.start();
+                if let Some(saved) = app.pending() {
+                    let button = l.recover();
+                    self.fill(
+                        button,
+                        9.,
+                        if app.hover == Some(Action::Recover) {
+                            INK
+                        } else {
+                            BRAND
+                        },
+                    );
+                    self.text(
+                        &format!(
+                            "{}   ·   {} tabs",
+                            if saved.clean {
+                                "Reopen session"
+                            } else {
+                                "Recover after crash"
+                            },
+                            saved.tabs.len()
+                        ),
+                        button,
+                        &self.center,
+                        WHITE,
+                    );
+                } else if app.private {
+                    self.text(
+                        "Private window   ·   Downloads stay on this PC",
+                        rect(x - 208., y + 83., 416., 32.),
+                        &self.center,
+                        0x5c4695,
+                    );
+                }
                 self.fill(
                     r,
                     17.,
@@ -474,6 +551,26 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bookmark_target_stays_between_the_editor_and_ram_button() {
+        for width in [540., 984., 1920.] {
+            for scale in [1., 1.25, 1.5, 2.] {
+                let layout = Layout {
+                    width,
+                    height: 600.,
+                    scale,
+                    size: D2D_SIZE_U::default(),
+                };
+                let star = layout.star();
+                assert!(star.left - 159. > 170.);
+                assert!(star.right < layout.memory().left);
+                assert!(contains(star, width - 165., 69.));
+                assert!(star.left > layout.address().left);
+                assert!(star.right < layout.address().right);
+            }
+        }
+    }
+
     #[test]
     fn ten_tabs_have_room_for_numbered_titles() {
         let strip = Strip::new(976., 10, 9);

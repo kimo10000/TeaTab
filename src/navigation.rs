@@ -47,9 +47,48 @@ pub fn resolve(input: &str) -> Option<String> {
     Some(search.into())
 }
 
+// WebView2 also reports subframes as DOCUMENT. Only the first document
+// request after a top-level NavigationStarting can establish its method.
+#[derive(Default)]
+pub struct Document {
+    waiting: std::cell::Cell<bool>,
+    pending_get: std::cell::RefCell<Option<String>>,
+}
+impl Document {
+    pub fn start(&self) {
+        self.waiting.set(true);
+        self.pending_get.borrow_mut().take();
+    }
+    pub fn observe(&self, method: &str, address: &str) {
+        if self.waiting.replace(false) && method == "GET" && address.len() <= 32768 {
+            *self.pending_get.borrow_mut() =
+                Some(address.split('#').next().unwrap_or_default().to_owned());
+        }
+    }
+    pub fn matches(&self, url: &str) -> bool {
+        self.pending_get.borrow().as_deref() == Some(url.split('#').next().unwrap_or_default())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn subframes_never_replace_top_level_request_evidence() {
+        let doc = Document::default();
+        let top = "https://a.test/";
+        doc.start();
+        doc.observe("GET", top);
+        doc.observe("GET", "https://frame.test/");
+        assert!(doc.matches("https://a.test/#fragment"));
+        doc.start();
+        doc.observe("POST", top);
+        doc.observe("GET", top);
+        assert!(!doc.matches(top));
+        doc.start();
+        assert!(!doc.matches(top));
+    }
+
     #[test]
     fn normalizes_addresses() {
         for (s, expected) in [
