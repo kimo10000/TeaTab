@@ -70,9 +70,20 @@ pub(crate) fn lock(dir: &Path, name: &str) -> io::Result<File> {
     Ok(f)
 }
 
-// Keep filtering choices separate so an M3 profile can still be opened by M3.
+const LIST_OPTIONS: &str = "filter-options.toml";
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ListOptions {
+    cosmetics: bool,
+    auto_update: bool,
+}
+
 pub fn filtering(dir: &Path) -> io::Result<Config> {
-    let config = read::<Config>(dir, "blocking.toml")?.unwrap_or_default();
+    let mut config = read::<Config>(dir, "blocking.toml")?.unwrap_or_default();
+    let options = read::<ListOptions>(dir, LIST_OPTIONS)?.unwrap_or_default();
+    config.cosmetics = options.cosmetics;
+    config.auto_update = options.auto_update;
     if !config.valid() {
         return Err(invalid());
     }
@@ -86,6 +97,21 @@ pub fn save_filtering(dir: &Path, previous: &Config, next: &Config) -> io::Resul
     let _guard = lock(dir, "blocking.lock")?;
     if filtering(dir)? != *previous {
         return Err(io::Error::from(ErrorKind::ResourceBusy));
+    }
+    // Every menu action commits one file. Reject compound edits rather
+    // than risk a partially updated pair if a filesystem operation fails.
+    if previous.cosmetics != next.cosmetics || previous.auto_update != next.auto_update {
+        if previous.disabled != next.disabled || previous.exceptions != next.exceptions {
+            return Err(invalid());
+        }
+        return write(
+            dir,
+            LIST_OPTIONS,
+            &ListOptions {
+                cosmetics: next.cosmetics,
+                auto_update: next.auto_update,
+            },
+        );
     }
     write(dir, "blocking.toml", next)
 }
@@ -346,6 +372,63 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn list_options_preserve_the_stable_filter_profile_in_both_directions() {
+        // v0.1.0 rejects every unknown field in blocking.toml.
+        #[derive(Serialize, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Stable {
+            disabled: bool,
+            exceptions: std::collections::BTreeSet<String>,
+        }
+        let d = Sandbox::new();
+        let dir = &d.0;
+        let stable = "blocking.toml";
+        let mut old = Stable {
+            disabled: false,
+            exceptions: ["example.org".to_owned()].into(),
+        };
+        write(dir, stable, &old).unwrap();
+        let before = fs::read(dir.join(stable)).unwrap();
+        let original = filtering(dir).unwrap();
+        let mut next = original.clone();
+        next.cosmetics = true;
+        save_filtering(dir, &original, &next).unwrap();
+        let mut both = next.clone();
+        both.auto_update = true;
+        save_filtering(dir, &next, &both).unwrap();
+        assert_eq!(filtering(dir).unwrap(), both);
+        assert!(save_filtering(dir, &original, &next).is_err());
+        assert_eq!(
+            read::<Stable>(dir, stable).unwrap().unwrap().exceptions,
+            old.exceptions
+        );
+        assert_eq!(fs::read(dir.join(stable)).unwrap(), before);
+        let mut with_site = both.clone();
+        with_site.toggle_site("second.org".into());
+        save_filtering(dir, &both, &with_site).unwrap();
+        old = read::<Stable>(dir, stable).unwrap().unwrap();
+        assert_eq!(old.exceptions, with_site.exceptions);
+        old.disabled = true;
+        write(dir, stable, &old).unwrap();
+        let reopened = filtering(dir).unwrap();
+        assert!(reopened.disabled && reopened.cosmetics && reopened.auto_update);
+        assert_eq!(reopened.exceptions, old.exceptions);
+        let mut compound = reopened.clone();
+        compound.disabled = false;
+        compound.auto_update = false;
+        assert!(save_filtering(dir, &reopened, &compound).is_err());
+        assert_eq!(filtering(dir).unwrap(), reopened);
+        fs::write(dir.join(LIST_OPTIONS), "corrupt").unwrap();
+        assert!(filtering(dir).is_err());
+        assert!(save_filtering(dir, &reopened, &both).is_err());
+        assert_eq!(
+            fs::read_to_string(dir.join(LIST_OPTIONS)).unwrap(),
+            "corrupt"
+        );
+        assert!(read::<Stable>(dir, stable).unwrap().unwrap().disabled);
     }
 
     #[test]

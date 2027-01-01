@@ -18,9 +18,11 @@ const RULES: &str = include_str!("network_rules.txt");
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub disabled: bool,
-    #[serde(default)]
+    // Keep blocking.toml readable by the strict v0.1.0 parser. These
+    // preferences live in a separate file under the same profile lock.
+    #[serde(skip)]
     pub cosmetics: bool,
-    #[serde(default)]
+    #[serde(skip)]
     pub auto_update: bool,
     pub exceptions: BTreeSet<String>,
 }

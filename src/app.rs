@@ -738,7 +738,7 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
             return Err(Error::from_thread());
         }
         if !filter_settings_valid {
-            app.notify("TeaTab could not read blocking.toml. Ad filtering is off and the file has been preserved.");
+            app.notify("TeaTab could not read the filter settings. Ad filtering is off. The settings files have been preserved.");
         }
         if !valid {
             app.notify(

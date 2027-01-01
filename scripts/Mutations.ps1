@@ -12,6 +12,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('profile.rs','config.auto_update = options.auto_update;', 'config.auto_update = false;', 'profile::tests::list_options_preserve_the_stable_filter_profile_in_both_directions'),
         @('lists.rs','if !load(dir).is_err_and','if load(dir).is_err_and','lists::tests::recovery_preserves_bad_data_and_refuses_to_move_working_lists'),
         @('blocking.rs','inputs.into_iter().rev().filter','inputs.into_iter().filter','blocking::tests::imported_selectors_survive_large_generic_subscriptions'),
         @('lists.rs','data.text[source as usize].clear();','let _ = source;','lists::tests::custom_rules_are_copied_and_stale_updates_never_overwrite_them'),
