@@ -16,6 +16,7 @@ use windows::{
 };
 
 pub enum Choice {
+    Compare,
     Policy(Policy),
     Tab,
     Site(String),
@@ -231,6 +232,31 @@ pub fn show(app: &App, current: Policy, custom: Policy) -> Result<Option<Choice>
             tab.site_protected,
         )?;
     }
+    if !app.private {
+        root.add(MF_SEPARATOR, 0, "")?;
+        root.action(
+            &mut items,
+            "Compare &next-tab retention",
+            Choice::Compare,
+            app.trial.is_some(),
+        )?;
+        if let Some(t) = &app.trial {
+            root.add(
+                MF_GRAYED,
+                0,
+                &format!("Two warm tabs · {} switches", t.switches),
+            )?;
+            root.add(
+                MF_GRAYED,
+                0,
+                &format!(
+                    "Hits · LRU {} · Prediction {}",
+                    t.lru_hits, t.predicted_hits
+                ),
+            )?;
+            root.add(MF_GRAYED, 0, "Simulation only · Turn off to erase")?;
+        }
+    }
     choose(app, &root, items, app.layout.width - 11.)
 }
 
@@ -366,6 +392,12 @@ fn choose<T>(app: &App, root: &Menu, mut items: Vec<T>, right: f32) -> Result<Op
 pub const INLINE_FILTER_HOST: usize = 80;
 
 pub enum Tool {
+    Subscription(crate::lists::Source),
+    ImportList,
+    RecoverList,
+    RefreshLists,
+    AutomaticLists,
+    Cosmetics,
     ToggleFiltering,
     FilterException(String),
     Private,
@@ -452,6 +484,82 @@ pub fn tools(app: &App) -> Result<Option<Tool>> {
             Tool::FilterException(host.clone()),
             config.exceptions.contains(&host),
         )?;
+    }
+    if !app.private {
+        use crate::lists::Source;
+        let service = &app.lists;
+        let active = service.status;
+        if service.busy() {
+            shield.add(
+                MF_GRAYED,
+                0,
+                "Loading lists… Wait before reloading the page",
+            )?;
+        } else if !config.disabled && service.unreadable {
+            shield.add(
+                MF_GRAYED,
+                0,
+                "Saved lists unavailable · starter rules active",
+            )?;
+            shield.action(
+                &mut items,
+                "Back up and reset &lists…",
+                Tool::RecoverList,
+                false,
+            )?;
+        } else if !config.disabled {
+            let lists = Menu::new()?;
+            if service.failed {
+                lists.add(MF_GRAYED, 0, "List operation failed · previous rules kept")?;
+            }
+            lists.add(MF_GRAYED, 0, "Download from easylist.to")?;
+            for (source, label) in [
+                (Source::EasyList, "&EasyList"),
+                (Source::EasyPrivacy, "Easy&Privacy"),
+            ] {
+                lists.action(
+                    &mut items,
+                    label,
+                    Tool::Subscription(source),
+                    active.has(source),
+                )?;
+            }
+            if active.online() {
+                lists.action(
+                    &mut items,
+                    "Update every fo&ur days",
+                    Tool::AutomaticLists,
+                    config.auto_update,
+                )?;
+                lists.action(&mut items, "Update &now", Tool::RefreshLists, false)?;
+            }
+            lists.add(MF_SEPARATOR, 0, "")?;
+            lists.action(
+                &mut items,
+                if active.has(Source::Custom) {
+                    "Replace &imported list…"
+                } else {
+                    "&Import local list…"
+                },
+                Tool::ImportList,
+                false,
+            )?;
+            if active.has(Source::Custom) {
+                lists.action(
+                    &mut items,
+                    "&Remove imported list",
+                    Tool::Subscription(Source::Custom),
+                    false,
+                )?;
+            }
+            shield.submenu("Filter &lists", lists)?;
+            shield.action(
+                &mut items,
+                "&Hide matching elements",
+                Tool::Cosmetics,
+                config.cosmetics,
+            )?;
+        }
     }
     shield.add(MF_GRAYED, 0, "Reload to apply changes to this page")?;
     root.submenu("Ad &filtering", shield)?;

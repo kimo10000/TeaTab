@@ -43,9 +43,13 @@ fn write<T: Serialize>(dir: &Path, name: &str, value: &T) -> io::Result<()> {
     if data.len() as u64 > LIMIT {
         return Err(io::Error::from(ErrorKind::StorageFull));
     }
+    replace_bytes(dir, name, data.as_bytes())
+}
+
+pub(crate) fn replace_bytes(dir: &Path, name: &str, data: &[u8]) -> io::Result<()> {
     let tmp = dir.join(format!("{name}-{}.tmp", std::process::id()));
     let mut f = File::create_new(&tmp)?;
-    let result = f.write_all(data.as_bytes()).and_then(|_| f.sync_all());
+    let result = f.write_all(data).and_then(|_| f.sync_all());
     drop(f);
     if let Err(err) = result.and_then(|_| fs::rename(&tmp, dir.join(name))) {
         let _ = fs::remove_file(tmp);
@@ -54,7 +58,7 @@ fn write<T: Serialize>(dir: &Path, name: &str, value: &T) -> io::Result<()> {
     Ok(())
 }
 
-fn lock(dir: &Path, name: &str) -> io::Result<File> {
+pub(crate) fn lock(dir: &Path, name: &str) -> io::Result<File> {
     fs::create_dir_all(dir)?;
     let f = OpenOptions::new()
         .create(true)

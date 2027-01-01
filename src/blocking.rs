@@ -18,6 +18,10 @@ const RULES: &str = include_str!("network_rules.txt");
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub disabled: bool,
+    #[serde(default)]
+    pub cosmetics: bool,
+    #[serde(default)]
+    pub auto_update: bool,
     pub exceptions: BTreeSet<String>,
 }
 
@@ -40,11 +44,26 @@ impl Config {
 #[derive(Default)]
 pub struct Blocker {
     settings: RefCell<Config>,
-    engine: RefCell<Option<Engine>>,
+    engine: RefCell<Option<Rules>>,
     count: Cell<u64>,
 }
 
-fn compile() -> Engine {
+pub struct Rules {
+    engine: Engine,
+    generic: Vec<String>,
+}
+
+fn simple(selector: &str) -> bool {
+    let bytes = selector.as_bytes();
+    (2..=96).contains(&bytes.len())
+        && matches!(bytes[0], b'.' | b'#')
+        && (bytes[1].is_ascii_alphabetic() || bytes[1] == b'_')
+        && bytes[2..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(*b, b'_' | b'-'))
+}
+
+pub fn compile(extra: impl IntoIterator<Item = String>) -> Rules {
     let mut filters = FilterSet::new(false);
     filters.add_filter_list(
         RULES.to_owned(),
@@ -53,7 +72,26 @@ fn compile() -> Engine {
             ..Default::default()
         },
     );
-    Engine::new_with_filter_set(filters)
+    let mut generic = BTreeSet::new();
+    // The last slot is the custom list. Leave space for site-specific rules.
+    let inputs = extra.into_iter().collect::<Vec<_>>();
+    for list in inputs.into_iter().rev().filter(|s| !s.is_empty()) {
+        for selector in list
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("##"))
+            .filter(|s| simple(s))
+        {
+            if generic.len() >= 384 {
+                break;
+            }
+            generic.insert(selector.to_string());
+        }
+        filters.add_filter_list(list, ParseOptions::default());
+    }
+    Rules {
+        engine: Engine::new_with_filter_set(filters),
+        generic: generic.into_iter().collect(),
+    }
 }
 
 impl Blocker {
@@ -64,8 +102,70 @@ impl Blocker {
         self.settings.replace(settings);
     }
 
+    pub fn install(&self, rules: Option<Rules>) {
+        if self.enabled() {
+            self.engine.replace(rules);
+        }
+    }
+
+    // Only simple class and ID selectors reach the renderer. Discard actions,
+    // scriptlets, arbitrary CSS, redirects and data supplied by web content.
+    pub fn cosmetic_css(&self, url: &str) -> Option<String> {
+        let config = self.settings.borrow();
+        if config.disabled || !config.cosmetics || config.exceptions.contains(&sites::host(url)?) {
+            return None;
+        }
+        let slot = self.engine.borrow();
+        let rules = slot.as_ref()?;
+        let result = rules.engine.url_cosmetic_resources(url);
+        let mut selectors = BTreeSet::new();
+        if !result.generichide {
+            let by_prefix = |prefix: char| {
+                rules
+                    .generic
+                    .iter()
+                    .filter_map(move |s| s.strip_prefix(prefix))
+            };
+            selectors.extend(
+                rules
+                    .engine
+                    .hidden_class_id_selectors(by_prefix('.'), by_prefix('#'), &result.exceptions)
+                    .into_iter()
+                    .filter(|s| simple(s)),
+            );
+        }
+        selectors.extend(
+            result
+                .hide_selectors
+                .into_iter()
+                .filter(|s| simple(s))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .take(512 - selectors.len().min(512)),
+        );
+        if selectors.is_empty() {
+            return None;
+        }
+        let group = selectors
+            .into_iter()
+            .take(512)
+            .collect::<Vec<_>>()
+            .join(",");
+        Some(format!("{group}{{display:none!important}}"))
+    }
+
     pub fn config(&self) -> Config {
         self.settings.borrow().clone()
+    }
+
+    #[cfg(windows)]
+    pub fn styling(&self) -> bool {
+        self.enabled() && self.settings.borrow().cosmetics && self.engine.borrow().is_some()
+    }
+
+    #[cfg(windows)]
+    pub fn automatic(&self) -> bool {
+        self.enabled() && self.settings.borrow().auto_update
     }
 
     pub fn enabled(&self) -> bool {
@@ -112,7 +212,8 @@ impl Blocker {
         let block = self
             .engine
             .borrow_mut()
-            .get_or_insert_with(compile)
+            .get_or_insert_with(|| compile([]))
+            .engine
             .check_network_request(&request)
             .should_block();
         // No RefCell borrow may span the WebView2 call, which can be reentrant.
@@ -127,6 +228,60 @@ impl Blocker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn imported_selectors_survive_large_generic_subscriptions() {
+        let many = (0..600).map(|i| format!("##.ad{i}\n")).collect::<String>();
+        let b = Blocker::default();
+        b.install(Some(compile([
+            many,
+            String::new(),
+            "##.zzpersonal\nnews.example.org##.zzspecific\n".to_string(),
+        ])));
+        b.configure(Config {
+            cosmetics: true,
+            ..Default::default()
+        });
+        let css = b.cosmetic_css(TOP).unwrap();
+        assert!(css.contains(".zzpersonal") && css.contains(".zzspecific"));
+    }
+    #[test]
+    fn selectors_respect_cosmetic_exceptions_and_never_execute_list_text() {
+        for bad in [
+            "body",
+            ".",
+            "#",
+            ".a:hover",
+            "#a,.b",
+            ".foo{color:red}",
+            ".a\\b",
+            ".a<script>",
+            ".a:has(a)",
+            "##script:inject",
+        ] {
+            assert!(!simple(bad));
+        }
+        let b = Blocker::default();
+        let rules=compile(["##.promo\nnews.example.org#@#.promo\nnews.example.org##.sponsor\nnews.example.org##div:has(span)\nnews.example.org##+js(foo)\n".into()]);
+        b.install(Some(rules));
+        assert!(b.cosmetic_css(TOP).is_none());
+        let mut config = Config {
+            cosmetics: true,
+            ..Default::default()
+        };
+        b.configure(config.clone());
+        assert_eq!(
+            b.cosmetic_css(TOP).as_deref(),
+            Some(".sponsor{display:none!important}")
+        );
+        assert_eq!(
+            b.cosmetic_css("https://other.org/").as_deref(),
+            Some(".promo{display:none!important}")
+        );
+        config.toggle_site("news.example.org".into());
+        b.configure(config);
+        assert!(b.cosmetic_css(TOP).is_none());
+    }
+
     const TOP: &str = "https://news.example.org/story";
     const AD: &str = "https://ads.doubleclick.net/banner.jpg";
     #[test]

@@ -93,6 +93,7 @@ pub enum Event {
     Loading(u64, u64),
     Loaded(u64, u64, bool),
     Inspection(u64, u64, Step),
+    Style(u64, u64, crate::cosmetic::Step),
     Refresh(u64),
     Open(String),
     Action(Action),
@@ -260,6 +261,7 @@ pub struct Tab {
     opening: bool,
     pub loading: bool,
     navigation_id: Option<u64>,
+    style_id: Option<u64>,
     pub back: bool,
     pub forward: bool,
     pub error: Option<String>,
@@ -288,6 +290,7 @@ impl Tab {
                 self.state = State::Warm(Instant::now());
             }
             self.navigation_id = Some(id);
+            self.style_id = None;
             self.loading = true;
         } else if self.navigation_id == Some(id) {
             // Only a fresh, verified GET below can repopulate a completed tab.
@@ -494,6 +497,8 @@ pub struct App {
     pub prefs: Preferences,
     pub grants: Rc<Grants>,
     pub blocker: Rc<crate::blocking::Blocker>,
+    pub trial: Option<crate::retention::Trial>,
+    pub lists: crate::subscriptions::Service,
     pub journal: Option<Journal>,
     pub transfers: Vec<downloads::Transfer>,
     session_warning: bool,
@@ -506,6 +511,7 @@ pub struct App {
     pub resident: Option<usize>,
     next_ticket: u64,
     environment: Option<Environment>,
+    waiting_environment: Option<Environment>,
     starting: bool,
     pub hover: Option<Action>,
     pub reading: String,
@@ -672,6 +678,8 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
             dir,
             journal,
             grants: Rc::default(),
+            trial: None,
+            lists: crate::subscriptions::Service::default(),
             blocker,
             transfers: Vec::new(),
             history_warning: false,
@@ -689,12 +697,16 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
             resident,
             next_ticket: 1,
             environment: None,
+            waiting_environment: None,
             starting: false,
             reading,
             hover: None,
             running: true,
             dirty: true,
         };
+        if !private && app.blocker.enabled() {
+            app.lists.restore(&app.dir);
+        }
         app.trace_policy();
         app.resize()?;
         let load_all = args.iter().any(|arg| arg == "--load-all");
@@ -915,6 +927,24 @@ impl App {
         Ok(())
     }
 
+    fn user_select(&mut self, i: usize) -> Result<()> {
+        if i >= self.tabs.len() || i == self.active {
+            return self.select(i);
+        }
+        let from = self.tabs[self.active].id;
+        self.select(i)?;
+        if let Some(trial) = &mut self.trial {
+            trial.switch(from, self.tabs[i].id);
+            if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+                eprintln!(
+                    "Mode Retention switches {} lru {} predicted {}",
+                    trial.switches, trial.lru_hits, trial.predicted_hits
+                );
+            }
+        }
+        Ok(())
+    }
+
     fn select(&mut self, i: usize) -> Result<()> {
         if i >= self.tabs.len() {
             return Ok(());
@@ -971,6 +1001,9 @@ impl App {
         }
         let active = self.active == i;
         let removed = self.tabs.remove(i);
+        if let Some(trial) = &mut self.trial {
+            trial.forget(removed.id);
+        }
         if removed.state == State::Lazy {
             trace_state(removed.id, "closed before loading");
         } else if matches!(removed.state, State::Unloaded(_)) {
@@ -1166,6 +1199,24 @@ impl App {
     fn options(&mut self) -> Result<()> {
         match menu::show(self, self.policy, self.custom)? {
             None => return Ok(()),
+            Some(Choice::Compare) => {
+                if !self.private {
+                    self.trial = self
+                        .trial
+                        .take()
+                        .is_none()
+                        .then(crate::retention::Trial::default);
+                    trace_state(
+                        0,
+                        if self.trial.is_some() {
+                            "comparison started"
+                        } else {
+                            "comparison erased"
+                        },
+                    );
+                }
+                return Ok(());
+            }
             Some(Choice::Tab) => return self.action(Action::Protect),
             Some(Choice::Site(key)) => {
                 if !self
@@ -1243,9 +1294,9 @@ impl App {
             New => self.new_tab(None)?,
             Close(j) => self.close(j)?,
             CloseActive => self.close(i)?,
-            Select(j) => self.select(if j == usize::MAX { n - 1 } else { j })?,
-            Next => self.select((i + 1) % n)?,
-            Prev => self.select((i + n - 1) % n)?,
+            Select(j) => self.user_select(if j == usize::MAX { n - 1 } else { j })?,
+            Next => self.user_select((i + 1) % n)?,
+            Prev => self.user_select((i + n - 1) % n)?,
             Address | SelectAll => self.address(),
             Bookmarks | ToggleBookmark => {
                 if self.bookmark_action(cmd == ToggleBookmark).is_err() {
@@ -1557,6 +1608,15 @@ impl App {
                 }
             }
             Event::Environment(env) => {
+                // The runtime may start while saved rules compile. Wait only
+                // for the local snapshot, never for a download or refresh.
+                if self.lists.restoring {
+                    self.lists.poll(&self.dir, &self.blocker);
+                    if self.lists.restoring && env.is_ok() {
+                        self.waiting_environment = env.ok();
+                        return Ok(());
+                    }
+                }
                 self.starting = false;
                 for t in &mut self.tabs {
                     if t.state == State::Lazy || !t.loading || t.page.is_some() || t.opening {
@@ -1613,6 +1673,24 @@ impl App {
                 self.refresh(false)?;
             }
             Event::Suspended(id, ticket, ok) => self.finish_suspend(id, ticket, ok),
+            Event::Style(view, nav, step) => {
+                if self.blocker.styling()
+                    && let Some(tab) = self
+                        .tabs
+                        .iter()
+                        .find(|t| t.view_id == view && t.style_id == Some(nav) && !t.loading)
+                    && let Some(page) = &tab.page
+                {
+                    let css = if matches!(step, crate::cosmetic::Step::Apply(_)) {
+                        self.blocker.cosmetic_css(&tab.url)
+                    } else {
+                        None
+                    };
+                    let _ = crate::cosmetic::issue(
+                        &page.web, self.hwnd, view, nav, &tab.url, css, step,
+                    );
+                }
+            }
             Event::Inspection(view, ticket, step) => self.finish_probe(view, ticket, step),
             Event::Loading(view, _) | Event::Loaded(view, _, _) | Event::Refresh(view) => {
                 if let Some(index) = self
@@ -1628,6 +1706,7 @@ impl App {
                         Event::Loaded(_, nav, ok) if t.navigation_id == Some(nav) => {
                             t.progress(nav, false);
                             completed = ok;
+                            t.style_id = ok.then_some(nav);
                             trace_state(
                                 t.id,
                                 if ok {
@@ -1669,6 +1748,16 @@ impl App {
                         t.restore_failed();
                     }
                     if completed {
+                        let tab = &self.tabs[index];
+                        if !self.private
+                            && self.blocker.styling()
+                            && let Some(nav) = tab.style_id
+                        {
+                            enqueue(
+                                self.hwnd,
+                                Event::Style(view, nav, crate::cosmetic::Step::Frame),
+                            );
+                        }
                         self.remember_visit(index);
                     }
                     self.refresh(false)?;
@@ -1702,6 +1791,14 @@ impl App {
                 }
             }
             Event::Memory => {
+                if !self.private {
+                    self.lists.poll(&self.dir, &self.blocker);
+                    if !self.lists.restoring
+                        && let Some(env) = self.waiting_environment.take()
+                    {
+                        enqueue(self.hwnd, Event::Environment(Ok(env)));
+                    }
+                }
                 let (reading, resident) = memory::reading();
                 let changed = (self.policy.target, self.policy.pressure);
                 self.resident = resident;
