@@ -769,15 +769,13 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
             app.check_update(true);
         }
         let result = app.event_loop();
-        if result.is_ok() {
-            app.save_session(true);
-        }
+        let session_saved = result.is_ok() && app.save_session(true);
         app.transfers.clear();
         let _ = KillTimer(Some(hwnd), 1);
         app.tabs.clear();
         app.environment = None;
         app.canvas = None;
-        if result.is_ok() && !private && app.install.finish(&app.dir).is_err() {
+        if session_saved && !private && app.install.finish(&app.dir).is_err() {
             app.notify("The update could not start. Reopen TeaTab and check for updates again.");
         }
         let _ = DestroyWindow(hwnd);

@@ -12,6 +12,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('updates.rs','if self.1.load(', 'if !self.1.load(', 'updates::tests::cancelling_an_active_transfer_rejects_the_next_chunk'),
         @('updates.rs','&& bytes == self.size', '&& bytes != self.size', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),
         @('updates.rs','Some(sha256) == self.digest', 'Some(sha256) != self.digest', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),
         @('updates.rs','self.version.newer() &&', 'true &&', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),

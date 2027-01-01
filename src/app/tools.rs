@@ -134,27 +134,29 @@ impl App {
             self.notify("TeaTab could not update history. The existing file has been preserved.");
         }
     }
-    pub(super) fn save_session(&mut self, clean: bool) {
+    pub(super) fn save_session(&mut self, clean: bool) -> bool {
         if !self.prefs.restore || self.private {
-            return;
+            return true;
         }
         let Some(j) = self.journal.as_mut() else {
-            return;
+            return false;
         };
         if j.pending.is_some() {
-            return;
+            return true;
         }
         let snapshot = Snapshot::capture(
             self.tabs.iter().map(|tab| tab.session_url.as_deref()),
             self.active,
             clean,
         );
-        if j.checkpoint(snapshot).is_err() && !self.session_warning {
+        let saved = j.checkpoint(snapshot).is_ok();
+        if !saved && !self.session_warning {
             self.session_warning = true;
             self.notify(
                 "The session could not be saved. The previous snapshot has been preserved.",
             );
         }
+        saved
     }
     pub(super) fn restore_tabs(&mut self) -> Result<()> {
         let Some(j) = &mut self.journal else {
@@ -232,7 +234,7 @@ impl App {
         } else if !self.confirm(&format!(
             "Installed   {}\nLatest stable   {}\n\nDownload this update and install it when you close TeaTab? You can cancel in TeaTab updates before closing.",
             crate::updates::INSTALLED,offer.version)) {return;}
-        self.install.start(offer, automatic);
+        self.install.start(offer, automatic, &self.dir);
         trace_state(0, "update download started");
     }
 

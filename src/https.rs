@@ -167,7 +167,7 @@ fn fetch(server: PCWSTR, path: PCWSTR, maximum: usize) -> io::Result<String> {
     String::from_utf8(bytes).map_err(|_| invalid())
 }
 
-pub fn installer(offer: crate::updates::Offer, file: &mut std::fs::File) -> io::Result<()> {
+pub fn installer(offer: crate::updates::Offer, file: impl Write) -> io::Result<()> {
     let started = Instant::now();
     let path = offer.asset();
     let resource = windows::core::HSTRING::from(

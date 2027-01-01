@@ -4,6 +4,10 @@ use crate::{
     profile,
     updates::{Offer, Policy, Version},
 };
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::{
     env,
     fs::{self, File, OpenOptions},
@@ -232,11 +236,15 @@ impl Drop for Ready {
 }
 
 impl Ready {
-    fn prepare(offer: Offer) -> io::Result<Self> {
+    fn prepare(offer: Offer, cancelled: &AtomicBool, consent: Option<&Path>) -> io::Result<Self> {
+        let active =
+            || require(!cancelled.load(Ordering::Acquire) && consent.is_none_or(Policy::allowed));
+        active()?;
         require(offer.installable())?;
         let folder = Folder::claim(installed()?)?;
         let current = folder.home.join("TeaTab.exe");
         let identity = signer(&current, &open_locked(&current, false)?)?;
+        active()?;
         let path = folder.path(SETUP);
         let mut output = File::create_new(&path)?;
         let mut ready = Self {
@@ -245,14 +253,18 @@ impl Ready {
             version: offer.version,
             launched: false,
         };
-        let download = crate::https::installer(offer, &mut output).and_then(|()| output.sync_all());
+        let download =
+            crate::https::installer(offer, crate::updates::Transfer(&mut output, cancelled))
+                .and_then(|()| output.sync_all());
         drop(output);
         download?;
+        active()?;
         let mut file = open_locked(&path, false)?;
         let size = file.metadata()?.len();
         require(size == offer.size && offer.matches(size, digest(&mut file)?))?;
         require(signer(&path, &file)? == identity)?;
         check_product(&path, offer.version)?;
+        active()?;
         ready.file = Some(file);
         Ok(ready)
     }
@@ -274,7 +286,7 @@ impl Ready {
                 "/NORESTART",
                 "/NOCLOSEAPPLICATIONS",
                 "/SUPPRESSMSGBOXES",
-                "/TeaTabUpdate",
+                "/TeaTabUpdate=1",
             ])
             .arg(format!(
                 "/DIR={}",
@@ -298,6 +310,7 @@ pub struct Install {
     downloading: Option<Receiver<io::Result<Ready>>>,
     ready: Option<Ready>,
     automatic_download: bool,
+    cancelled: Arc<AtomicBool>,
 }
 
 fn now() -> u64 {
@@ -363,22 +376,25 @@ impl Install {
     }
 
     pub fn cancel(&mut self) {
-        self.downloading = None;
+        self.cancelled.store(true, Ordering::Release);
         self.ready = None;
         self.failed = false;
     }
 
-    pub fn start(&mut self, offer: Offer, automatic: bool) {
+    pub fn start(&mut self, offer: Offer, automatic: bool, dir: &Path) {
         if !self.available || !offer.installable() || self.busy() || self.staged() {
             return;
         }
         self.failed = false;
         self.automatic_download = automatic;
+        self.cancelled = Arc::default();
+        let stop = Arc::clone(&self.cancelled);
+        let consent = automatic.then(|| dir.to_path_buf());
         let (tx, rx) = mpsc::channel();
         let result = std::thread::Builder::new()
             .name("TeaTab installer".into())
             .spawn(move || {
-                let _ = tx.send(Ready::prepare(offer));
+                let _ = tx.send(Ready::prepare(offer, &stop, consent.as_deref()));
             });
         drop(result);
         self.downloading = Some(rx);
@@ -393,6 +409,11 @@ impl Install {
             Ok(Ok(ready)) => Some(ready),
             _ => None,
         };
+        if self.cancelled.load(Ordering::Acquire) {
+            self.ready = None;
+            self.downloading = None;
+            return false;
+        }
         self.failed = self.ready.is_none();
         self.downloading = None;
         true
@@ -406,5 +427,72 @@ impl Install {
             ready.launch()?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verified_download_cannot_be_swapped_and_cancellation_removes_it() {
+        use windows::Win32::System::Com::CoCreateGuid;
+        let root =
+            std::env::temp_dir().join(format!("TeaTab-{:?}", unsafe { CoCreateGuid().unwrap() }));
+        fs::create_dir(&root).unwrap();
+        let folder = Folder::claim(root.clone()).unwrap();
+        assert!(Folder::claim(root.clone()).is_err());
+        let path = folder.path(SETUP);
+        fs::write(&path, b"abc").unwrap();
+        let mut file = open_locked(&path, false).unwrap();
+        let hash = digest(&mut file).unwrap();
+        assert_eq!(
+            hash.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert!(signer(&path, &file).is_err());
+        let mut install = Install {
+            ready: Some(Ready {
+                folder,
+                file: Some(file),
+                version: Version::parse("0.3.0").unwrap(),
+                launched: false,
+            }),
+            ..Default::default()
+        };
+        assert!(fs::write(&path, "rewrite").is_err());
+        assert!(fs::remove_file(&path).is_err());
+        install.cancel();
+        assert!(!path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "Live GitHub release test, run explicitly in TestInstall.ps1"]
+    fn download_pinned_stable_for_compatibility() {
+        let path = PathBuf::from(env::var_os("TEATAB_COMPAT_SETUP").unwrap());
+        let offer = Offer {
+            version: Version::parse("0.2.0").unwrap(),
+            size: 5298937,
+            digest: None,
+        };
+        let mut file = File::create_new(&path).unwrap();
+        crate::https::installer(offer, &mut file).unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        let mut file = open_locked(&path, false).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), offer.size);
+        assert_eq!(
+            digest(&mut file)
+                .unwrap()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+            "f601c192a8097d21abaf09b0296212038c50701cc1b1731cd936b6576589d5a5"
+        );
+        assert!(
+            signer(&path, &file).is_err(),
+            "Unsigned release must not pass publisher verification"
+        );
     }
 }

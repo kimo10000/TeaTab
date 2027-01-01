@@ -197,6 +197,20 @@ impl Checker {
     }
 }
 
+// Check between reads so a cancellation cannot write another received chunk.
+pub struct Transfer<'a, T>(pub T, pub &'a std::sync::atomic::AtomicBool);
+impl<T: io::Write> io::Write for Transfer<'_, T> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.1.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
 const SETTINGS: &str = "app-updates.toml";
 #[derive(Clone, Default, Deserialize, Serialize, PartialEq, Eq, Debug)]
 #[serde(deny_unknown_fields)]
@@ -225,6 +239,10 @@ impl Policy {
         Ok(())
     }
 
+    pub fn allowed(dir: &std::path::Path) -> bool {
+        Self::read(dir).is_ok_and(|p| p.automatic)
+    }
+
     pub fn due(&self, now: u64) -> bool {
         self.automatic && now.saturating_sub(self.last_attempt) >= 86400
     }
@@ -234,6 +252,20 @@ impl Policy {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+    #[test]
+    fn cancelling_an_active_transfer_rejects_the_next_chunk() {
+        use std::io::Write;
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        let mut sink = Transfer(Vec::new(), &cancelled);
+        sink.write_all(b"first").unwrap();
+        cancelled.store(true, std::sync::atomic::Ordering::Release);
+        assert_eq!(
+            sink.write_all(b"second").unwrap_err().kind(),
+            io::ErrorKind::ConnectionAborted
+        );
+        assert_eq!(sink.0, b"first");
+    }
+
     fn fixture() -> Value {
         json!({"tag_name":"v0.10.2","draft":false,"prerelease":false,
             "html_url":"https://github.com/kimo10000/TeaTab/releases/tag/v0.10.2",
@@ -385,8 +417,10 @@ mod tests {
         assert!(!a.due(99999) && !a.due(186399) && a.due(186400));
         assert!(b.change(&dir, true, 200000).is_err());
         assert_eq!(a, Policy::read(&dir).unwrap());
+        assert!(Policy::allowed(&dir));
         a.change(&dir, false, 186400).unwrap();
         assert!(!a.due(u64::MAX));
+        assert!(!Policy::allowed(&dir));
         std::fs::write(dir.join(SETTINGS), "broken").unwrap();
         assert!(a.change(&dir, true, 333333).is_err());
         assert_eq!(
