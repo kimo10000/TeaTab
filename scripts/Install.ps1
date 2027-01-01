@@ -1,6 +1,10 @@
 #Requires -Version 7.2
 # Build a per-user installer. The only external payload is the signed Evergreen bootstrapper.
+[CmdletBinding()]
+param([string]$SigningThumbprint,[switch]$TestCertificate)
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/Signing.ps1"
+if ($TestCertificate -and !$SigningThumbprint) {throw 'Test signature missing'}
 Set-StrictMode -Version Latest
 $root = (Resolve-Path "$PSScriptRoot/..").Path
 $out = Join-Path $root 'target/setup'
@@ -19,6 +23,19 @@ if ($LASTEXITCODE -or $imports -notmatch 'kernel32\.dll' -or
     throw 'Check the x64 MSVC static runtime and static WebView2 loader'
 }
 Write-Host 'No VC redistributable or WebView2 loader DLL import'
+$payload = Join-Path $out 'TeaTab.exe'
+Copy-Item -LiteralPath $app -Destination $payload -Force
+$signOptions=@()
+if ($SigningThumbprint) {
+    if (!$TestCertificate -and $version -ne $numericVersion) {throw 'Production signing requires a stable version'}
+    $tool=Get-TeaTabSigningTool $SigningThumbprint $TestCertificate.IsPresent
+    Protect-TeaTabFile $tool $payload
+    # Inno signs both setup and its embedded uninstaller. Only fixed SDK
+    # options and the validated thumbprint enter the compiler command.
+    $command = '$q' + $tool.Path + '$q ' + ($tool.Arguments -join ' ') + ' $f'
+    $signOptions=@('/DTeaTabSigned',"/STeaTab=$command")
+    Set-Content -LiteralPath "$out/TeaTab.signed" -Value $version -Encoding ascii
+}
 $helper = Join-Path $out 'MicrosoftEdgeWebview2Setup.exe'
 Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $helper -MaximumRetryCount 3 -ConnectionTimeoutSeconds 30
 $sig = Get-AuthenticodeSignature -FilePath $helper
@@ -27,6 +44,10 @@ if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',
 }
 $compiler = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6/ISCC.exe'
 if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
-& $compiler /Qp "/DTeaTabVersion=$version" "/DTeaTabNumericVersion=$numericVersion" "$PSScriptRoot/setup/TeaTab.iss"
+& $compiler /Qp @signOptions "/DTeaTabVersion=$version" "/DTeaTabNumericVersion=$numericVersion" "$PSScriptRoot/setup/TeaTab.iss"
 if ($LASTEXITCODE) {throw "Installer build failed ($LASTEXITCODE)"}
-Get-FileHash "$out/TeaTab-Setup.exe","$root/target/release/TeaTab.exe"
+if ($SigningThumbprint) {
+    Assert-TeaTabSignature $tool "$out/TeaTab-Setup.exe"
+    Write-Host 'Verified application and setup signatures'
+}
+Get-FileHash "$out/TeaTab-Setup.exe",$payload
