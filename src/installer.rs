@@ -244,6 +244,7 @@ impl Ready {
         let folder = Folder::claim(installed()?)?;
         let current = folder.home.join("TeaTab.exe");
         let identity = signer(&current, &open_locked(&current, false)?)?;
+        crate::app::trace_state(0, "installed signature verified");
         active()?;
         let path = folder.path(SETUP);
         let mut output = File::create_new(&path)?;
@@ -262,7 +263,9 @@ impl Ready {
         let mut file = open_locked(&path, false)?;
         let size = file.metadata()?.len();
         require(size == offer.size && offer.matches(size, digest(&mut file)?))?;
+        crate::app::trace_state(0, "update digest verified");
         require(signer(&path, &file)? == identity)?;
+        crate::app::trace_state(0, "update signer verified");
         check_product(&path, offer.version)?;
         active()?;
         ready.file = Some(file);

@@ -84,6 +84,11 @@ function Test-Window([string]$Scenario,[string]$Keys,[string]$Expected,[switch]$
             Start-Sleep -Seconds 3
             if ($driver.Trace.Contains('update check')) {throw 'Unrequested update check'}
         }
+        if ($Expected -eq 'update verification failed') {
+            if (!$driver.Trace.Contains('installed signature verified')) {throw 'The installed test client itself was untrusted'}
+            if ($driver.Trace.Contains('update digest verified') -ne ($Scenario -ne 'digest mismatch')) {throw 'Unexpected digest result'}
+            if ($driver.Trace.Contains('update signer verified') -ne ($Scenario -eq 'signed installer version mismatch')) {throw 'Unexpected signer result'}
+        }
         if ($Expected -eq 'update ready') {
             $blocked=$false
             try {$f=[IO.File]::OpenWrite($stage);$f.Dispose()} catch [IO.IOException] {$blocked=$true}
@@ -140,8 +145,14 @@ pub fn installer(_: crate::updates::Offer, mut file:impl Write) -> io::Result<()
     if ($fault -eq $script) {throw 'Missing post-copy fault target'}
     Set-Content -LiteralPath $iss -Value $fault
     Save-Setup faulty $identity
-    if ((Invoke-TestSetup faulty '/TeaTabUpdate=1') -eq 0 -or (Get-FileHash $exe).Hash -ne $original -or
-        !(Select-String -Path "$area/faulty.log" -SimpleMatch 'Restored the previous browser.' -Quiet)) {throw 'Failed replacement did not restore the original executable'}
+    $exitStatus=Invoke-TestSetup faulty '/TeaTabUpdate=1'
+    $oldRestored=(Test-Path $exe) -and (Get-FileHash $exe).Hash -eq $original
+    $restoreLogged=Select-String -Path "$area/faulty.log" -SimpleMatch 'Restored the previous browser.' -Quiet
+    if ($exitStatus -ne 12 -or !$oldRestored -or !$restoreLogged) {
+        Get-Content "$area/faulty.log" | Select-String 'signed upgrade|installed replacement|previous browser|[Ee]rror |[Ee]xit code|could not|[Ff]ailed|[Ee]xception'
+        throw "Recovery failed. Exit $exitStatus, previous hash $oldRestored, recovery recorded $restoreLogged"
+    }
+    Assert-TeaTabSignature $signer $exe
     Write-Host 'Post-copy failure restored the previous signed browser'
     Set-Feed stable -WrongDigest
     Test-Window 'digest mismatch' 'uc' 'update verification failed'

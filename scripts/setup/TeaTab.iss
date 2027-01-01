@@ -56,7 +56,7 @@ Type: dirifempty; Name: "{app}\TeaTab.Update"
 Source: "..\..\target\setup\TeaTab.signed"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 Source: "..\..\assets\adblock-notice.txt"; DestDir: "{app}\Notices"; Flags: ignoreversion
-Source: "..\..\target\setup\TeaTab.exe"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: CheckInstalledBrowser
+Source: "..\..\target\setup\TeaTab.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\setup\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
 
 [Icons]
@@ -70,37 +70,54 @@ Filename: "{app}\TeaTab.exe"; Description: "Open TeaTab"; Flags: nowait postinst
 var
   PreviousBrowser: String;
   ReplacementVerified: Boolean;
+  ProbeFailed: Boolean;
+  SetupCompleted: Boolean;
 
 function Updating: Boolean;
 begin
   Result := ExpandConstant('{param:TeaTabUpdate|0}') = '1';
 end;
 
-procedure CheckInstalledBrowser;
+procedure RestorePrevious;
 var
-  Code: Integer;
+  Target: String;
 begin
-  if not Updating then exit;
-  if not Exec(ExpandConstant('{app}\TeaTab.exe'), '--check-runtime', ExpandConstant('{app}'),
-              SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-    RaiseException('The installed browser failed its runtime check.');
+  if PreviousBrowser = '' then exit;
+  Target := ExpandConstant('{app}\TeaTab.exe');
+  if FileCopy(PreviousBrowser, Target, False) and
+      (GetSHA256OfFile(PreviousBrowser) = GetSHA256OfFile(Target)) then begin
+    Log('Restored the previous browser.');
+    PreviousBrowser := '';
+  end else
+    Log('Could not restore the previous browser. Run a verified setup again.');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
 begin
-  if CurStep = ssDone then ReplacementVerified := True;
+  if PreviousBrowser = '' then exit;
+  if CurStep = ssPostInstall then begin
+    Log('Checking the installed replacement.');
+    if not Exec(ExpandConstant('{app}\TeaTab.exe'), '--check-runtime', ExpandConstant('{app}'),
+                SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+      ProbeFailed := True;
+      RestorePrevious;
+    end else
+      ReplacementVerified := True;
+  end;
+  if CurStep = ssDone then SetupCompleted := ReplacementVerified;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if ProbeFailed then Result := 12 else Result := 0;
 end;
 
 procedure DeinitializeSetup;
 begin
-  { Keep the prior executable if the installer or post-copy check failed.
-    Do not touch any user data. Inno may already have rolled the copy back. }
-  if (PreviousBrowser <> '') and not ReplacementVerified then begin
-    if not FileCopy(PreviousBrowser, ExpandConstant('{app}\TeaTab.exe'), False) then
-      Log('Could not restore the previous browser. Run a verified setup again.')
-    else
-      Log('Restored the previous browser.');
-  end;
+  { A later setup failure also requires the old browser. }
+  if not SetupCompleted then RestorePrevious;
 end;
 
 function RuntimeAvailable: Boolean;
@@ -123,6 +140,7 @@ begin
       Sleep(250);
     end;
     if CheckForMutexes('Local\TeaTab.Browser.Running') then exit;
+    Log('Preparing a signed upgrade.');
     Result := 'The installed application could not be backed up.';
     if not FileExists(ExpandConstant('{app}\TeaTab.signed')) then exit;
     if not FileCopy(ExpandConstant('{app}\TeaTab.exe'), ExpandConstant('{tmp}\previous.exe'), False) then exit;
