@@ -81,3 +81,17 @@ The Windows workflow starts two separate nine-page sessions with identical local
 A four-tab run disables the count trigger. A two-second age threshold must release the plain document while fetch and session storage keep two other pages intact. The restored document must suspend again without unloading a second time during cooldown.
 
 On a Windows 10 or 11 desktop also check resizing and scaling between unload and restore, offline recovery, Ctrl+Shift+K, real calls, media, uploads, streaming responses, authenticated pages and tabs that change during the eligibility check. A local fixture cannot establish behavior on other websites.
+
+## Live memory controls and public pages
+
+| Action | Evidence required |
+|---|---|
+| Launch three tabs on two local hostnames, one protected, with a 1 MiB budget | Only the other hidden host suspends. The foreground tab remains visible. |
+| Remove the site rule from the RAM menu, then restore it | The matching neighbor suspends, then wakes without another document request. |
+| Choose Balanced, 512 MiB, Eco, Performance and Custom | Windows supplies an automatic target. The fixed target is 536870912 bytes. Performance turns it off. Custom recalls it. |
+| Choose zero warm pages with a one-second idle time, then Performance | The hidden tab sleeps but stays loaded past the previous 15-second deadline. |
+| Return to Custom, then select the unloaded tab | The original hidden time counts. One new request restores it. Set five minutes for suspension and disable unloading through the native menu. |
+| Leave the menu open across timer messages | Unit coverage requires one pending measurement. A failed wake invalidates the old ticket before retry. |
+| Run the optional public comparison | Check HTTP 200, exact address and an expected title marker before sampling. Require a runtime resume or restore for each sleeping or unloaded tab on return. Reject incomplete pairs. |
+
+On a physical Windows desktop, open the controls with Ctrl+Shift+M. Check keyboard selection, Esc, narrow windows, multiple DPI settings and long hostnames. Confirm a site rule survives switching tabs, leaves a waiting tab unloaded and stops applying after navigation to another host. Confirm a separately protected tab remains protected. Close and restart to check session-only settings.

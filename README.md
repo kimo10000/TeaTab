@@ -4,7 +4,7 @@
 
 TeaTab is a Rust browser prototype for Windows 10 and 11 x64. The tab strip and toolbar use Win32, Direct2D and DirectWrite. A new tab opens without starting a web engine. The first site starts Microsoft Edge WebView2 Evergreen. All tabs in the window share its environment.
 
-**Milestone 2 development build.** Background pages can wait to load, sleep in place or release their WebView. This unsigned build has no crash recovery or private windows. Closing the last tab exits TeaTab and can lose unsaved work.
+**Milestone 2 review build.** Background pages can wait to load, sleep in place or release their WebView. This unsigned build has no crash recovery or private windows. Closing the last tab exits TeaTab and can lose unsaved work.
 
 ## Run
 
@@ -18,6 +18,7 @@ Open the [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflow
 | Enter a website or Google search | Enter in the address bar |
 | Cancel an address edit | Esc |
 | Queue an address or search in a background tab | Ctrl+Shift+Enter in the address bar |
+| Open performance controls | Click the RAM reading or press Ctrl+Shift+M |
 | Protect the active tab from suspension and unloading, or remove protection | Ctrl+Shift+K |
 | Open or close tab | Ctrl+T or Ctrl+W |
 | Select next or previous tab | Ctrl+Tab or Ctrl+Shift+Tab |
@@ -27,6 +28,14 @@ Open the [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflow
 
 Click the plus to open a tab. Click its close button or middle-click the tab to close it. The top-right readout covers the TeaTab process and its descendants. See [measurement definitions](BENCHMARKS.md).
 
+## Managing memory
+
+Click the **RAM reading** to see the current target and change modes, budget, warm tab count or timers. The toolbar shows the actual process tree reading. **Keep this tab awake** follows one tab across navigations. **Keep this site awake** applies to the exact hostname on HTTP and HTTPS, across ports. It wakes suspended copies and covers future visits in this window. Subdomains need their own rules. It leaves waiting and unloaded tabs alone until selection. Either protection draws an underline.
+
+Balanced and Eco choose an automatic RAM target. TeaTab takes the smaller of one eighth of physical RAM and one quarter of currently available RAM, bounds it to 256–4096 MiB and rounds down in 64 MiB steps. For example, with 16 GiB of RAM and 3 GiB available, the target is 768 MiB. The menu also offers 512, 1024, 2048 and 4096 MiB, or Off. The limit is soft. An active or protected page can exceed it.
+
+Changing a single limit switches to **Custom**. Switching back to Custom recalls your last combination in this window. A preset replaces all four settings. Timers use the original time hidden. Switching to Performance cancels pending unloads and leaves already sleeping tabs asleep. Shortening a timeout can make an old tab eligible on the next check. Settings and site rules reset on exit.
+
 ## Background tabs
 
 When you launch TeaTab with several HTTP or HTTPS URLs, only the last one loads. Select a waiting tab to start its first request. A hollow circle marks a waiting tab, two bars mark a suspended one and an underline marks a protected tab. Selecting a suspended tab resumes the same page. A down arrow over a line marks an unloaded tab. Selecting it opens a fresh copy of the page.
@@ -35,14 +44,16 @@ When you launch TeaTab with several HTTP or HTTPS URLs, only the last one loads.
 |---|---|
 | `--mode=balanced` (default) | Keep six eligible pages warm. Suspend excess pages after five minutes. Check for unloading after 30 minutes hidden. |
 | `--mode=eco` | Keep one warm. Suspend excess pages after 30 seconds. Check for unloading after five minutes hidden. |
-| `--mode=performance` | Disable count-based suspension and automatic unloading unless overridden. |
+| `--mode=performance` | Disable the warm limit, RAM budget and automatic unloading unless overridden. |
+| `--mode=custom` | Start with Balanced settings and apply any overrides. Overrides work with every mode. |
+| `--protect-site=example.org` | Keep this exact host awake. Repeat for other hosts. Supply a hostname without a scheme, path or port. |
 | `--warm-tabs=2` | Override the warm count. Zero is valid. |
 | `--idle-seconds=60` | Override the minimum time hidden. The minimum is one second. |
-| `--budget-mib=1024` | Set a soft private working set target for the process tree. This can trigger suspension below the warm count. |
+| `--budget-mib=1024` | Set a positive whole number of MiB, including custom values. Use `auto` for automatic sizing or `off` to disable the RAM trigger. |
 | `--unload-seconds=600` | Check after ten minutes hidden, even below the warm count. Set to `0` to disable unloading. |
 | `--load-all` | Request every startup URL immediately. |
 
-Settings apply to this launch. A two-second timer considers one least recently used background page at a time. A budget stops triggering new requests once usage falls to 90% of the target. If only commit is available, the budget is inactive. The toolbar always shows the actual reading when available.
+Every two seconds TeaTab considers the least recently used eligible warm tab for suspension. Above the RAM target it can suspend even below the warm limit, after the idle delay. The RAM trigger disengages at 90% of the target. A missing resident measurement disables that trigger. Automatic sizing also requires current system readings. Count and age rules still apply.
 
 ### When a tab unloads
 

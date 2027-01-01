@@ -75,3 +75,24 @@ This short, fixed-order comparison cannot establish typical savings. Controller 
 | Three unloaded and five suspended | 169.53 MiB | 121.96 MiB |
 
 The two starting values differed by 6.50 MiB. The 18.15 MiB difference after settling cannot be attributed solely to unloading. The active tab stayed open in both cases. The restored page reported 735 CSS pixels, and an injected HTTP 503 recovered after a user-initiated retry.
+
+## Automatic policy and public websites
+
+[Windows run 53022056871](https://github.com/kimo10000/TeaTab/actions/runs/53022056871) exercised the native menu on Windows build 26100. Balanced chose 1984 MiB. The 512 MiB preset replaced it, Performance turned the budget off and Custom recalled 512 MiB. The separate nine-page comparison measured 140.79 MiB when suspended and 118.45 MiB with three views unloaded. The [preceding run](https://github.com/kimo10000/TeaTab/actions/runs/53019650701) measured 129.44 and 128.33 MiB. Different starting footprints and variable results preclude a general savings claim.
+
+Run the signed-out network workload with the following command. The standard local run omits it. Pushes to the Milestone 2 branch include it after all deterministic checks.
+
+```powershell
+pwsh -File .\scripts\Measure.ps1 -ExerciseBudget -PublicSites
+```
+
+The preflight opens the five fixed HTTPS addresses in [PublicSites.ps1](scripts/PublicSites.ps1) in order. They cover W3C accessibility guidance, HTTP semantics, the Rust book, SQLite and Wikipedia. A page qualifies with HTTP 200, an exact native address and a matching title marker. The preflight CSV records the one-based source indices. Every subsequent session uses the same ordered subset and a new profile. Fewer than two reachable pages preclude comparison.
+
+Both variants start fully loaded. The warm baseline uses Performance. The managed case starts with Eco, an automatic budget and shortened test delays of 15 seconds for suspension and 25 seconds for unloading. The last page stays selected. After 38 seconds, three process-tree snapshots precede the return to each page. The second round reverses the order. This comparison exercises the combined policy. It cannot isolate savings from automatic sizing alone.
+
+- `public-processes.csv` records private working set bytes for each observed process. Sum per sample and average the three sums for each variant and round.
+- `public.csv` includes readiness, address and return checks. The suspension count includes tabs subsequently unloaded. A managed case needs at least one suspension.
+- `public-returns.csv` records elapsed milliseconds from clicking a tab to observing its address, title and applicable runtime confirmation. Polling adds up to about 100 ms per observation. This is not a paint latency measurement.
+- `public-pairs.csv` reports warm minus managed MiB only for complete rounds. Negative values mean the managed session used more memory.
+
+A server change, rate limit, redirect or network fault can invalidate a comparison. Report coverage alongside differences. These readings do not establish account access, media performance or results on other hardware.

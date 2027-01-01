@@ -1,6 +1,6 @@
 # TeaTab goals
 
-## 2026-12-31 · Milestone 2
+## 2027-01-01 · Milestone 2 review
 
 Release idle WebViews conservatively. Restore unloaded tabs on selection within the current process. Keep lazy startup, ordinary suspension, protected tabs and soft RAM budgets intact.
 
@@ -13,10 +13,12 @@ Release idle WebViews conservatively. Restore unloaded tabs on selection within 
 - Exercise count limits, cooldowns, unavailable memory and soft budget thresholds. Keep the actual memory reading visible.
 - Verify the original GET, status, identity, history and activity before closing a hidden controller. Retain doubtful pages and never replay uploads. Invalidate obsolete callbacks.
 - Restore the same address once. Verify scroll on a matching page, retry an HTTP failure, close an unloaded neighbor without navigation and measure against suspension alone.
+- Size the automatic target from physical and available memory. Test all four modes, live timer changes and exact-host protection through the native RAM menu.
+- Measure identical public pages in fresh profiles. Require positive load and return evidence. Exclude incomplete comparisons.
 
-### Remaining work
+### Review boundary
 
-Automatic budget sizing and broader real-site measurements remain open. The current scope excludes persistent sessions, crash recovery, Milestone 3 features and release publication.
+Leave this branch for owner review after Windows verification. Persistent settings, sessions, crash recovery, prediction, a task manager and release publication are outside this milestone.
 
 ## 2026-12-31 · Milestone 1 (accepted)
 

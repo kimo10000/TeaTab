@@ -27,8 +27,15 @@ TeaTab requests SmartScreen reputation checks through `ICoreWebView2Settings8` a
 
 ## Unloading and recovery
 
-An enabled session observes selected WebView2 request methods and resource types. It leaves the requests unchanged. A POST, a fetch or XHR request, a download, a frame, a permission request, audio activity or a screen capture request rules out automatic unloading for that controller. Missing monitoring APIs also rule it out. No request content, tokens or form data enter the recovery record.
+Every controller observes selected WebView2 request methods and resource types. It leaves the requests unchanged. A POST, a fetch or XHR request, a download, a frame, a permission request, audio activity or a screen capture request rules out automatic unloading for that controller. Missing monitoring APIs also rule it out. No request content, tokens or form data enter the recovery record.
 
 For a potential unload TeaTab calls the local WebView2 DevTools Protocol API. DOM search counts risky controls, including controls inside closed shadow trees. An isolated script checks document readiness, interaction and state indicators. It returns only two bounded scroll coordinates on success. TeaTab never opens a debugging port, requests matching nodes or installs persistent scripts. Only validated integers enter the scroll command. Session diagnostics record numeric tab IDs and transitions.
 
 A fresh controller navigates to the saved HTTP or HTTPS address using the same profile. This requires a new GET, which can have side effects on sites that misuse GET. Protection and `--unload-seconds=0` are available for sensitive workflows. No application-level session file is written.
+
+
+## Local policy and benchmark data
+
+Host exceptions are exact normalized hostnames held in the current window. They affect suspension and unloading only. They never enable camera, microphone, capture or other web permissions. A mode switch can enable unloading at any time, so request guards start with the first navigation even in Performance mode.
+
+Automatic sizing reads local physical memory counters. Diagnostics can include memory values and policy settings. They omit site rules, URLs and page titles. The optional public benchmark opens a fixed set of HTTPS pages in fresh temporary profiles. The websites receive ordinary browser requests. The driver checks titles in memory and retains numeric IDs and status events. It never captures public-page screenshots or depends on accounts.

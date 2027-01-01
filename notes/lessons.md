@@ -22,3 +22,9 @@
 - A closed shadow root is invisible to the ordinary DOM property. Count matching controls through the engine and exercise a closed shadow editor in the desktop fixture.
 - A response can finish with HTTP 503. Verify the document status before applying a saved scroll position. Keep a retry address after failure.
 - The first recovery run also logged an unrelated COM error for an injected HTTP 503. Keep a failed document restore distinct from a failed controller operation.
+
+## 2027-01-01 · [[research|Memory policy]]
+
+- A failed wake left an old suspension ticket valid. The regression test reproduced a late callback putting a protected tab back to sleep. Revoke the ticket on every wake attempt and retry when the runtime cannot confirm it.
+- The balanced default now has a RAM trigger. Explicitly turn it off to test the warm count in isolation.
+- A matching address alone passed a simulated public return with no runtime confirmation. Require title and lifecycle evidence. Reject measurements with missing counters or no WebView2 descendant.
