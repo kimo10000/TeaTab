@@ -124,3 +124,21 @@ Both variants register the same request hooks. This measures the net effect of e
 | Off | 63.61 | 8.31 | 1043.0 |
 
 These are two loads per setting, with additional diagnostic logging when enabled. The spread between runs exceeds the mean load-time difference. No general speed or memory improvement can be inferred.
+
+## Milestone 5 experiments
+
+`scripts/Retention.ps1` selects four already loaded tabs in a disposable window. Each simulation gets the same foreground tab and two background slots. Score each destination before recording the transition. A hit is a simulated warm return. The two five-switch cases intentionally favor opposite policies. They check scoring and absence of additional page loads. They establish no benefit for real users. Live eviction stays on LRU pending representative comparisons.
+
+`scripts/Lists.ps1` checks the local fixture separately from the publisher test. On a milestone-5 push, the latter samples the starter rules, EasyList and both subscriptions in one window, in that order. For each variant, sum private working sets across each complete process tree, then average three samples. The single navigation timing in microseconds repeats across the process rows for that variant. The first case navigates and the others reload. Cache, order and process lifetime effects prevent inferring a speedup or an isolated per-list cost from these observations.
+
+### Milestone 5 measurements before packaging
+
+The [Windows run for 798dc62](https://github.com/kimo10000/TeaTab/actions/runs/53161713760) used Windows build 26100 with four logical processors and WebView2 158.0.4370.61. These numbers describe a single synthetic page in one window. The three private working set readings per variant include the browser and its descendants.
+
+| Filters | Process tree mean (MiB) | TeaTab host mean (MiB) | One load (ms) |
+|---|---:|---:|---:|
+| Starter | 62.27 | 8.23 | 997.9 |
+| EasyList | 68.77 | 13.80 | 25.0 |
+| EasyList and EasyPrivacy | 72.50 | 16.82 | 18.2 |
+
+The first row was a fresh navigation and the others were reloads. Both subscriptions coincided with a 10.23 MiB larger process tree in this run. The load times cannot isolate the effect of filtering. In the two scripted switch sequences each method won once, with one hit versus zero in each case. Live eviction retains LRU.

@@ -457,10 +457,11 @@ dependencies = [
 
 [[package]]
 name = "teatab"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "adblock",
  "serde",
+ "serde_json",
  "toml",
  "url",
  "webview2-com",

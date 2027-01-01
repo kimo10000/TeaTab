@@ -1,6 +1,6 @@
 # TeaTab security and privacy
 
-This milestone is a development build. It is unsigned and has not undergone a formal security audit.
+TeaTab v0.2.0 is an unsigned early release. It has not undergone a formal security audit.
 
 ## Trust boundary
 
@@ -22,7 +22,9 @@ The normal profile also contains local, unencrypted TeaTab files. Anyone who can
 
 | File | Contents and deletion |
 |---|---|
-| `blocking.toml` | Ad filtering switch and up to 512 exact host exceptions in plain text. Counts stay in memory. |
+| `blocking.toml` | Filtering switch and up to 512 exact host exceptions, shared with v0.1.0. Counts stay in memory. |
+| `filter-options.toml` | Opt-in element hiding and list updates. The earlier v0.1.0 release ignores this separate file. |
+| `filter-lists.json` | Copied custom rules, optional subscriptions, update times and revision. Remove lists in the menu. Recovery preserves the damaged cache in a separate `filter-lists-*.bak` file. |
 | `settings.toml` | Memory policy, exact protected hostnames and privacy choices. No passwords. |
 | `history.toml` | Up to 256 unique recent titles and URLs, newest first. Pause, remove individual links or clear the list in History. Manage engine history separately in Settings. |
 | `session.toml` | Opt-in restart and crash recovery. Full eligible URLs, selected position and clean-exit marker. Turning recovery off removes the snapshot. |
@@ -30,7 +32,7 @@ The normal profile also contains local, unencrypted TeaTab files. Anyone who can
 
 Files are bounded and validated before use. A profile lock grants session ownership to one normal window. A crash can leave temporary files on disk. Deleting history leaves cookies, bookmarks, recovery records, downloads, active tabs and the current navigation stack intact.
 
-Private windows use a separate temporary data directory and [InPrivate controllers](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controlleroptions). The app checks the runtime's private flag before any page navigation. Temporary WebView2 files are removed on a best-effort basis after shutdown. A crash or locked file can leave remnants. Downloads, operating system records and network activity are outside this boundary.
+Private windows use a separate temporary data directory and [InPrivate controllers](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controlleroptions). The app checks the runtime's private flag before any page navigation. After a normal close TeaTab checks for removal of the temporary profile, allowing up to ten seconds of retry delays. A crash or locked file can leave remnants. Downloads, operating system records and network activity are outside this boundary.
 
 TeaTab observes WebView2 download operations. It leaves file selection, security checks and file opening to the runtime and user. The window list can drop finished items without deleting downloaded files. The installer verifies the Microsoft bootstrapper signature at build time, probes the runtime before copying the app, and uses [Evergreen setup](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) if needed. Uninstall keeps the profile.
 
@@ -47,7 +49,13 @@ TeaTab requests SmartScreen reputation checks through `ICoreWebView2Settings8` a
 
 For document-initiated requests, TeaTab compares the resource with the top-level address using adblock-rust. Only third-party HTTP or HTTPS GET and HEAD requests for scripts, images, styles, fonts, media, XHR and fetch are eligible. A matching request receives a local empty 403 response with caching disabled. Navigations, workers, form submissions and uncertain classifications pass through. A missing hook leaves the page usable and shows a warning in the menu. An unreadable settings file disables filtering without replacing the file.
 
-Rules are bundled with the application. This feature sends no URLs to a filtering service. A normal window loads its preferences when opened and rejects stale edits. Private windows use independent defaults. Filter exceptions grant no permissions and do not affect unloading.
+The starter rules are bundled. Normal windows reject stale edits. Private windows stay independent of saved lists and never update them. Filter exceptions grant no permissions and do not affect unloading.
+
+Selecting a subscription or requesting an update contacts easylist.to over HTTPS using WinHTTP. The publisher sees the connection and the requested list. TeaTab supplies no visited URLs, cookies or credentials, and blocks redirects. Each download is limited to 8 MiB. Automatic refresh is opt-in and checks for four-day-old lists while enabled. The local import limit is 2 MiB. The cache holds up to 32 MiB of JSON. The first navigation waits for the local cache, never an online refresh. Unreadable list data leaves starter rules in effect. Reset requires confirmation.
+
+Element hiding is optional. Only simple class and ID selectors are eligible, up to 384 generic and 512 total. A fixed isolated script inserts a style for matches in the top document after load. Pages can observe or remove the style. List scripts and arbitrary CSS are never installed. Imported lists can still break pages or hide useful content.
+
+The opt-in retention comparison keeps up to 128 pairs of numeric tab IDs in memory and reports aggregate counts. It forgets closed tabs. Disabling the trial or closing the window erases it. Private windows have no trial.
 
 ## Unloading and recovery
 

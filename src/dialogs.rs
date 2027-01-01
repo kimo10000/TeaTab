@@ -57,15 +57,27 @@ pub fn folder(owner: HWND) -> Result<Option<String>> {
 }
 
 pub fn backup(owner: HWND, save: bool) -> Result<Option<PathBuf>> {
+    pick(owner, save, false)
+}
+pub fn filters(owner: HWND) -> Result<Option<PathBuf>> {
+    pick(owner, false, true)
+}
+fn pick(owner: HWND, save: bool, list: bool) -> Result<Option<PathBuf>> {
     let mut dest = vec![0u16; 32768];
     let mut cfg = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner,
-        lpstrFilter: w!("TeaTab bookmarks (*.tsv)\0*.tsv\0\0"),
-        lpstrDefExt: w!("tsv"),
+        lpstrFilter: if list {
+            w!("Filter lists (*.txt)\0*.txt\0\0")
+        } else {
+            w!("TeaTab bookmarks (*.tsv)\0*.tsv\0\0")
+        },
+        lpstrDefExt: if list { w!("txt") } else { w!("tsv") },
         lpstrFile: PWSTR(dest.as_mut_ptr()),
         nMaxFile: dest.len() as u32,
-        lpstrTitle: if save {
+        lpstrTitle: if list {
+            w!("Import filter list")
+        } else if save {
             w!("Export bookmarks to a new file")
         } else {
             w!("Merge TeaTab bookmarks")
@@ -101,7 +113,7 @@ pub fn backup(owner: HWND, save: bool) -> Result<Option<PathBuf>> {
     let path = PathBuf::from(OsString::from_wide(&dest[..len]));
     if !path
         .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("tsv"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(if list { "txt" } else { "tsv" }))
     {
         return Err(Error::from(E_INVALIDARG));
     }

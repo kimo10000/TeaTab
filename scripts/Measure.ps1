@@ -9,7 +9,8 @@ param(
     [ValidateRange(3,120)][int]$SettleSeconds = 10,
     [switch]$CaptureWindow,
     [switch]$ExerciseBudget,
-    [switch]$PublicSites
+    [switch]$PublicSites,
+    [string]$StableTeaTab
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -47,7 +48,12 @@ function Test-Recovery($Process, [string]$Origin, [TeaFixture]$Server) {
     Wait-Condition { $Process.Refresh(); $Process.MainWindowTitle -eq 'New tab — TeaTab' } 'plus button'
     [TeaFixture]::Navigate($window, "$Origin/page/2")
     Wait-Title $Process 2
+    # A title can arrive while WebView2 is still refreshing the address.
+    Wait-Condition {
+        $Server.Visits('/done/2') -gt 0 -and [TeaFixture]::Address($window) -eq "$Origin/page/2"
+    } 'completed second page before redirect'
     [TeaFixture]::Navigate($window, "$Origin/blank")
+    Wait-Condition { $Server.Visits('/blank') -gt 0 } 'blank redirect request'
     Wait-Condition { [TeaFixture]::Address($window) -eq 'about:blank' } 'committed blank address'
     [TeaFixture]::Navigate($window, "$Origin/drop")
     Wait-Condition { $Server.Visits('/drop') -gt 0 } 'interrupted network request'
@@ -356,6 +362,13 @@ try {
 } finally {
     $env:TEATAB_CHECK_FILTER = $previousFilterCheck
 }
+. "$PSScriptRoot/Retention.ps1"
+Invoke-RetentionCheck
+. "$PSScriptRoot/Lists.ps1"
+Invoke-ListCheck
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/milestone-5') {
+    Invoke-LiveLists
+}
 Invoke-EverydayCheck
 Invoke-BookmarkCheck
 Invoke-PolicyCheck
@@ -364,6 +377,12 @@ Invoke-DeadlineCheck
 Invoke-UnloadCheck $false
 Invoke-UnloadCheck $true
 Invoke-UnloadCheck $false -Retention
+if (!(Test-Path -LiteralPath "$Dir/prediction.log") -or
+    !(Select-String -LiteralPath "$Dir/prediction.log" -SimpleMatch 'Mode Retention switches 5 lru 0 predicted 1' -Quiet) -or
+    !(Select-String -LiteralPath "$Dir/prediction.log" -SimpleMatch 'Mode Retention switches 5 lru 1 predicted 0' -Quiet) -or
+    !(Select-String -LiteralPath "$Dir/retention.log" -SimpleMatch 'Tab 3 restored' -Quiet)) {
+    throw 'Missing independent prediction and unload guard traces'
+}
 for ($round=1; $round -le $Rounds; $round++) {
     Invoke-Case 'TeaTab-Lazy' $round 1
     $order = if ($round % 2) { 'TeaTab','Edge' } else { 'Edge','TeaTab' }

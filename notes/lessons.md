@@ -49,3 +49,17 @@
 - The first installed filter check timed out and profile deletion reported a sharing violation, hiding the test failure. Print loopback counts on failure and remove a profile only after the harness confirms clean exit.
 - A fresh controller can lack a usable source during startup. Allow only its first pending GET as a fallback. Retire that evidence on another document, redirect or completion while retaining separate session verification.
 - With separate resource filters the hosted runtime executed all three scripts but logged no script callbacks. Subscribe once to all contexts and classify after the activity check. Keep the network and execution assertions independent.
+
+## 2027-01-01 · [[research|List recovery and retention]]
+
+- A long comment-only response passed a line-count check. Verify source metadata and count parseable rules before replacing a working subscription.
+- A large synthetic list crowded out an imported selector. Prioritize custom rules and reserve capacity for site-specific selectors.
+- Replaying two small tab sequences produced opposite winners. Keep a loss case in the suite and preserve live LRU until a representative comparison supports a change.
+- The first installed list test timed out before the worker started. Pass the native full path to Windows file dialogs and check for a new worker event before waiting for compilation.
+- Adding fields to `blocking.toml` made the stable reader reject valid site exceptions. Test the old schema after edits in each version and preserve it during option changes.
+- Two installed tests wrote `retention.log`. Give prediction its own output and verify both traces after the unload tests finish.
+
+## 2027-01-01 · [[research|Milestone 5 release checks]]
+
+- A private test passed while its trace still contained a pending cleanup event. A lock lasting 3.4 seconds exceeded the old retry budget. Check root removal on clean exit and fail the installed test if cleanup stays pending.
+- The blank redirect timed out in the pull request run. The title alone could not prove that the preceding page had loaded or that the redirect was requested. Check both server events and the final address independently.

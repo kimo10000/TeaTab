@@ -18,15 +18,15 @@ impl PrivateDirectory {
 }
 impl Drop for PrivateDirectory {
     fn drop(&mut self) {
-        // Chromium may briefly keep the directory open after COM teardown.
-        for _ in 0..30 {
-            match std::fs::remove_dir_all(&self.0) {
-                Ok(()) => return,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-                _ => std::thread::sleep(Duration::from_millis(100)),
-            }
-        }
-        trace_state(0, "private cleanup pending");
+        let removed = crate::private_dir::remove(&self.0);
+        trace_state(
+            0,
+            if removed {
+                "private cleanup complete"
+            } else {
+                "private cleanup pending"
+            },
+        );
     }
 }
 
@@ -37,7 +37,7 @@ impl App {
     pub fn filter_host(&self) -> Option<String> {
         crate::sites::host(&self.current_bookmark()?.url)
     }
-    fn set_filter(&self, site: Option<String>) -> Result<()> {
+    fn set_filter(&mut self, site: Option<String>) -> Result<()> {
         let current = self.blocker.config();
         let mut next = current.clone();
         let state = if let Some(host) = site {
@@ -73,7 +73,11 @@ impl App {
         if !self.private {
             profile::save_filtering(&self.dir, &current, &next)?;
         }
+        let resume = current.disabled && !next.disabled;
         self.blocker.configure(next);
+        if !self.private && resume {
+            self.lists.restore(&self.dir);
+        }
         trace_state(0, state);
         Ok(())
     }
@@ -261,6 +265,42 @@ impl App {
                     trace_state(0, "permissions reset");
                 }
                 _ if self.private => return Ok(()),
+                Tool::Subscription(source) => {
+                    let edit = if self.lists.status.has(source) {
+                        crate::lists::Edit::Remove(source)
+                    } else {
+                        crate::lists::Edit::Subscribe(source)
+                    };
+                    self.lists.start(&self.dir, edit)?;
+                }
+                Tool::RecoverList => {
+                    let reset =
+                        "Back up the damaged list file and reset subscriptions and imported rules?";
+                    if self.lists.unreadable && self.confirm(reset) {
+                        self.lists.start(&self.dir, crate::lists::Edit::Recover)?;
+                    }
+                }
+                Tool::ImportList => {
+                    if let Some(path) = dialogs::filters(self.hwnd)? {
+                        self.lists
+                            .start(&self.dir, crate::lists::Edit::Import(path))?;
+                    }
+                }
+                Tool::RefreshLists => self.lists.start(&self.dir, crate::lists::Edit::Refresh)?,
+                Tool::AutomaticLists | Tool::Cosmetics => {
+                    let current = self.blocker.config();
+                    let mut next = current.clone();
+                    let event = if matches!(command, Tool::Cosmetics) {
+                        next.cosmetics = !next.cosmetics;
+                        "cosmetic setting changed"
+                    } else {
+                        next.auto_update = !next.auto_update;
+                        "automatic updates changed"
+                    };
+                    profile::save_filtering(&self.dir, &current, &next)?;
+                    self.blocker.configure(next);
+                    trace_state(0, event);
+                }
                 Tool::History => {
                     self.prefs = Preferences::load(&self.dir)?;
                     choice = menu::history(self, &profile::history(&self.dir)?)?;

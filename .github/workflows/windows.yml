@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    branches: [main, milestone-1, milestone-2, milestone-3, milestone-4]
+    branches: [main, milestone-1, milestone-2, milestone-3, milestone-4, milestone-5]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -60,6 +60,9 @@ jobs:
       - name: Build the single-file installer
         id: installer
         run: |
+          $version = (Get-Item ./target/release/TeaTab.exe).VersionInfo.ProductVersion
+          if ($version -notin '0.2.0','0.2.0.0') { throw "Unexpected TeaTab release version $version" }
+          Write-Host "TeaTab release version $version"
           ./scripts/Install.ps1
           $hash = (Get-FileHash ./target/setup/TeaTab-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "sha256=$hash" >> $env:GITHUB_OUTPUT
@@ -107,14 +110,14 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish TeaTab v0.1.0 and verify the public installer
+    name: Publish TeaTab v0.2.0 and verify the public installer
     needs: windows
-    # Authorize this release only on the M4 merge from the reviewed M3 base.
+    # Authorize this release only on the M5 merge from the reviewed M4 base.
     if: >-
       github.event_name == 'push' && github.repository == 'kimo10000/TeaTab' &&
       github.ref == 'refs/heads/main' &&
-      github.event.before == 'd8af2e1cd33a117ecf18b44f9a54e99fb5ed1c16' &&
-      startsWith(github.event.head_commit.message, 'Merge Milestone 4 into main')
+      github.event.before == 'ed8f0e588aaf66f32d6ec1bce20ade1366781fb9' &&
+      startsWith(github.event.head_commit.message, 'Merge Milestone 5 into main')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -133,9 +136,9 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           gh api "repos/$repo/commits/$GITHUB_SHA/pulls" | jq -e --arg sha "$GITHUB_SHA" --arg repo "$repo" '
             any(.[]; .merged_at != null and .merge_commit_sha == $sha and
-              .base.ref == "main" and .head.ref == "milestone-4" and
+              .base.ref == "main" and .head.ref == "milestone-5" and
               .head.repo.full_name == $repo and .base.repo.full_name == $repo)'
-          tag=v0.1.0
+          tag=v0.2.0
           file=TeaTab-Setup.exe
           [[ "$SETUP_HASH" =~ ^[0-9a-f]{64}$ ]]
           gh run download "$GITHUB_RUN_ID" -R "$repo" -n TeaTab-Setup -D installer
@@ -143,14 +146,20 @@ jobs:
           test ! -L "installer/$file"
           echo "$SETUP_HASH  installer/$file" | sha256sum --check
           base="https://github.com/$repo/releases/download/$tag"
-          current=$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq '.[] | select(.ref=="refs/tags/v0.1.0") | .object.sha')
+          current=$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq '.[] | select(.ref=="refs/tags/v0.2.0") | .object.sha')
           if [[ -z "$current" ]]; then
             cat > notes.md <<EOF
           [**Download TeaTab for Windows x64**]($base/$file)
 
           Run **$file** on Windows 10 or 11. Setup installs TeaTab for your account. If WebView2 Evergreen is missing, setup needs internet access to install it.
 
-          This early build is unsigned. It includes automatic tab unloading and restoration, memory controls, bookmarks, history, downloads, private windows and opt-in session recovery. The initial ad and tracker filter has 18 built-in rules, site exceptions and a per-window count.
+          **New in v0.2.0**
+
+          - Choose EasyList and EasyPrivacy, import a local text list and enable automatic updates every four days. Failed updates preserve your working rules.
+          - Hide matching elements with supported class and ID selectors. Private windows use the built-in rules only.
+          - Compare two ways of keeping background tabs warm from the RAM menu. This optional trial stays local and leaves live eviction on LRU.
+
+          Close TeaTab before upgrading. The installer preserves your profile. This early release is unsigned.
 
           SHA-256 of the installer
 
@@ -173,7 +182,13 @@ jobs:
         run: |
           set -euo pipefail
           url="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeaTab-Setup.exe"
-          curl --proto '=https' -fsSL --retry 6 --retry-all-errors --max-time 60 "$url" -o public.exe
-          echo "$SETUP_HASH  public.exe" | sha256sum --check
+          for attempt in 1 2 3 4 5 6; do
+            if curl --proto '=https' -fsSL --max-time 40 "$url" -o public.exe &&
+                echo "$SETUP_HASH  public.exe" | sha256sum --check; then
+              break
+            fi
+            test "$attempt" -lt 6 || exit 1
+            sleep 10
+          done
           echo "Verified $url"
           sha256sum public.exe

@@ -146,4 +146,22 @@ Manual checks cover real sites, revoking an exception, hostnames longer than 80 
 
 ## GitHub release
 
-Only the authorized Milestone 4 merge to main publishes v0.1.0 after the Windows tests. The separate publishing job fetches the setup artifact from that run, verifies its hash, and checks that exactly one executable was uploaded. It then follows the public README download link without authentication and checks the downloaded bytes. An existing tag for another commit stops publication.
+Only the authorized Milestone 5 merge to main publishes v0.2.0 after the Windows tests. The browser product version must match the release. The separate publishing job fetches the setup artifact from that run, verifies its hash, and checks that exactly one executable was uploaded. It then follows the public README download link without authentication and checks the downloaded bytes. An existing tag for another commit stops publication.
+
+## Milestone 5 trials and lists
+
+| Action in the installed app | Required observation |
+|---|---|
+| Enable the comparison on tab 4. Visit 1, 2, 3, 4, 1. Turn it off. Start again from tab 1 and visit 2, 3, 4, 1, 3. | Five switches each. Prediction wins 1–0, then LRU wins 1–0. No extra server request, suspension or unload. Both trials erase. |
+| Import a local list and turn on element hiding. Try replacing it with HTML. | The third-party script never reaches the server. The matching banner disappears. Failed replacement leaves the saved bytes intact. |
+| Open the same URL in private and then as a normal startup URL. | Private uses the starter rules and leaves the normal cache untouched. The first normal page uses the saved rules. |
+| Turn filtering off and on, wait for loading, then reload. Remove the list and reload. | Filtering returns, then the removed rule stops blocking. The original import file survives. |
+| Import rules and enable element hiding. Reopen the same test profile with v0.1.0 and then the development build. | Branch pushes check both release hashes and use a disposable profile. The stable browser adds and removes a real site exception. The development build retains its copied list and element hiding. A separate unit test checks both new options against the stable schema. |
+| Damage a test cache, launch with a URL and confirm reset. | The page opens using starter rules. A byte-identical backup survives reset. |
+| Subscribe to each official list, enable updates, age both timestamps in a disposable profile, restart and update manually. | Both sources refresh, the revision advances once per update and both can be removed. This live test runs on pushes to milestone-5. |
+
+For manual coverage, test signed-out news, shopping and video sites. Check essential controls, exceptions, consent dialogs and layout with filters on and off. Do not collect personal browsing traces.
+
+### Release regression checks
+
+Require a completed second test page and the redirect request before checking the native blank address. Every private test window must confirm that its temporary profile root is absent after shutdown. A Windows test holds a file open for 3.4 seconds and checks that cleanup succeeds once the handle closes. A separate simulated permanent lock checks the wait bound.
