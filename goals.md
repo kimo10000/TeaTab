@@ -1,15 +1,15 @@
 # TeaTab goals
 
-## 2027-01-01 · Milestone 4
+## 2027-01-01 · Milestone 5
 
-Integrate network filtering with the existing browser. Follow the [delivery sequence](SPEC.md) and preserve all prior Windows checks.
+- Compare a bounded transition model with least recently used (LRU) retention on actual tab selections. Count warm returns for identical capacities. Exercise traces where either method wins. Keep the experiment optional, local and separate from live eviction until representative evidence favors a change.
+- Continue filtering work from Milestone 4. Support EasyList, EasyPrivacy, a local list, opt-in updates and simple cosmetic filtering. Protect saved choices against failed updates. Keep private sessions independent.
+- Test the installed browser, including startup filtering, recovery and private isolation. Measure process memory and page loads with full lists. Broader compatibility and realistic switch traces remain open.
+- Preserve the one-EXE install path. Keep the application updater and code signing in Milestone 6.
 
-- First increment. Use adblock-rust with a small bundled rule set for third-party ads and trackers. Show a window count and a switch. Let the user exempt an exact host without granting any other permission. Keep private choices temporary.
-- Verify the installed browser against a controlled page. Check server requests, script execution, preference persistence and private isolation. Record the net change in page-load time and resident memory with filtering enabled and disabled.
-- Remaining work includes EasyList, EasyPrivacy, custom lists, automatic updates, supported cosmetic filtering, broader site compatibility checks and measurements of full list overhead.
-- Publish the reviewed Milestone 4 build as v0.1.0. Link the single tested Windows installer directly from the README and verify the public download.
+## 2027-01-01 · Milestone 4 accepted
 
-Predictive retention, the application updater and signing remain outside this milestone.
+[Pull request 4](https://github.com/kimo10000/TeaTab/pull/4) introduced 18 bundled rules, an exact-host allowlist, a window count and installed-browser measurements. [Release v0.1.0](https://github.com/kimo10000/TeaTab/releases/tag/v0.1.0) targets the reviewed merge. The [Windows workflow](https://github.com/kimo10000/TeaTab/actions/runs/53130836797) publishes a single setup EXE and checks the download against the tested binary.
 
 ## 2027-01-01 · Milestone 3 accepted
 

@@ -1,5 +1,10 @@
 # TeaTab research and decisions
 
+## 2027-01-01 · Milestone 5
+
+- Compare two background slots on the same selections. Count each hit before learning. Use the last 128 transitions and break ties by recency. Measuring both policies without prefetch avoids extra requests and interference with live protections.
+- Fetch [EasyList and EasyPrivacy](https://easylist.to/) through Windows HTTPS only on request or opted-in refresh. Compile off the UI thread. Wait for saved rules before the first page, then refresh in the background. Limit page changes to matching class and ID selectors in a fixed style.
+
 ## 2027-01-01 · Milestone 4
 
 - Match the first public tag to Cargo version 0.1.0. Only the authorized main merge can publish the tested setup EXE. Verify the anonymous download against the installer digest.
@@ -14,17 +19,9 @@
 - Store bounded local history and settings separately. A single writer marks the opt-in session dirty before navigation. Recover manually after a crash to prevent reload loops.
 - A [signed Evergreen bootstrapper](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) inside a per-user installer and a statically linked C runtime allow a single download while keeping the engine up to date.
 
-## 2026-12-31 · Milestone 1
+## Milestones 1 and 2
 
-- [Windows baseline](https://github.com/kimo10000/TeaTab/actions/runs/52973259451) averaged 6.98, 61.06 and 172.93 MiB at 0, 1 and 10 pages. See [benchmarks](BENCHMARKS.md) for definitions. Check PID creation order, exclude incomplete CPU intervals and validate visible viewports.
-- [Navigation events](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/navigation-events) can omit starts on fragment changes. Use navigation IDs for loading and the engine's source for committed addresses. Keep drafts when navigation fails.
-
-## 2027-01-01 · Milestone 2
-
-- Preserve the last active startup URL. Defer other requests to selection. Keep an explicit fully loaded comparison to avoid overstating memory savings.
-- [WebView2 suspension](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_3) is best effort and requires a hidden view. Check the callback and runtime status. Use request IDs for late results. Resume conservatively when status is uncertain.
-- Use the existing two-second memory tick, one LRU candidate per tick, a 60-second retry delay and 10% budget hysteresis. Never substitute commit for private resident memory.
-- Use [controller Close](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller#close) only after suspension, activity and identity checks. Set 30-minute balanced and five-minute eco deadlines with a two-minute cooldown. A budget alone cannot discard a page.
-- A [shadow-aware DOM search](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/third_party/blink/renderer/core/inspector/inspector_dom_agent.cc) checks hidden controls. Isolated evaluation checks user activation, session storage and layout. Keep only the URL, title and scroll coordinates. Do not replay POST, history or scripts.
-- Use [Windows physical memory readings](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/ns-sysinfoapi-memorystatusex) for automatic targets. The 64 MiB steps reduce sensitivity to small fluctuations. Keep LRU and explicit timeouts independent of missing data.
-- See [measurements](BENCHMARKS.md) for completed controls and public comparisons.
+- Compare [complete process trees](BENCHMARKS.md) and visible viewports, checking PID reuse. Differentiate private resident memory from commit and lazy tabs from loaded pages.
+- Track navigation IDs and committed addresses separately. Keep drafts through navigation failures. Defer background startup requests until selection.
+- [Suspension](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_3) requires a hidden view. Confirm it, expire old requests and check activity and identity before [closing](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller#close). The two-second tick considers one LRU candidate. Use a 60-second retry, 10% hysteresis and two minutes of protection after restoration.
+- [Shadow-aware DOM search](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/third_party/blink/renderer/core/inspector/inspector_dom_agent.cc) and isolated evaluation check controls, interaction and storage. Keep only the URL, title and scroll coordinates for unloading. Avoid replaying POST or scripts. Round [automatic targets](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex) to 64 MiB.

@@ -1,6 +1,6 @@
 # TeaTab
 
-This is the long-term specification. Milestones 1, 2 and 3 passed owner review. Work on **Milestone 4 only**. The following decisions supersede the original roadmap below.
+This is the long-term specification. Milestones 1 through 4 passed owner review. Work on **Milestone 5 only**. The following decisions supersede the original roadmap below.
 
 - Prioritize security and user data, website compatibility, responsiveness, memory and then features.
 - Target Windows 10 and 11 with WebView2 Evergreen. Use `webview2-com` and `windows` directly. Draw native controls with Win32 and Direct2D. Use separate popup windows for overlays. No Wry, egui or UI WebViews.
@@ -13,8 +13,8 @@ This is the long-term specification. Milestones 1, 2 and 3 passed owner review. 
 1. Window, address bar, navigation, tabs, whole-process memory display, Windows verification and comparable Edge measurements. Stop for review.
 2. Warm, suspended, unloaded and lazy states, LRU eviction, budgets and modes. Document state lost on unload.
 3. History, bookmarks, downloads, session and crash recovery, private windows, permissions, password saving and settings. Include a single per-user Windows setup EXE at the owner’s request.
-4. Ad blocking, including measurement of its memory and page-load cost.
-5. Retain prediction only if it beats ordinary LRU on recorded switches.
+4. Ship starter ad and tracker blocking, exceptions and measurements in the first single-installer GitHub release.
+5. Complete the remaining filter work with optional subscriptions, updates, local imports, limited cosmetic rules and cost measurements. Compare prediction with ordinary LRU on the same switches. Change live eviction only after a meaningful measured win.
 6. Polish the installer, add the app updater, signing and full benchmarks.
 
 ---
