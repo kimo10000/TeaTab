@@ -37,6 +37,10 @@ impl Sites {
         !self.0.is_empty() && host(url).is_some_and(|key| self.0.contains(&key))
     }
 
+    pub fn names(&self) -> Vec<String> {
+        self.0.iter().cloned().collect()
+    }
+
     pub fn toggle(&mut self, key: String) {
         if !self.0.remove(&key) {
             self.0.insert(key);

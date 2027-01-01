@@ -9,14 +9,17 @@ use std::{
 use url::Url;
 
 const HEADER: &str = "TeaTab bookmarks 1\n";
+const FOLDERS: &str = "TeaTab bookmarks 2\n";
 const FILE: &str = "bookmarks.tsv";
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ENTRIES: usize = 512;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Bookmark {
     pub url: String,
-    title: String,
+    pub title: String,
+    pub folder: String,
 }
 
 impl Bookmark {
@@ -36,6 +39,7 @@ impl Bookmark {
             .collect::<String>();
         Some(Self {
             url,
+            folder: String::new(),
             title: title.trim().to_owned(),
         })
     }
@@ -68,11 +72,20 @@ fn invalid() -> io::Error {
 }
 
 pub fn read(profile: &Path) -> io::Result<Vec<Bookmark>> {
-    let file = match File::open(profile.join(FILE)) {
-        Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
+    match read_file(&profile.join(FILE)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        result => result,
+    }
+}
+
+fn valid_folder(value: &str) -> bool {
+    value.trim() == value
+        && value.chars().count() <= 48
+        && Bookmark::new("https://example.org/", value).is_some_and(|b| b.title == value)
+}
+
+fn read_file(path: &Path) -> io::Result<Vec<Bookmark>> {
+    let file = File::open(path)?;
     let mut data = String::new();
     file.take(MAX_BYTES as u64 + 1).read_to_string(&mut data)?;
     if data.len() > MAX_BYTES || !data.ends_with('\n') {
@@ -80,9 +93,23 @@ pub fn read(profile: &Path) -> io::Result<Vec<Bookmark>> {
     }
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
-    for line in data.strip_prefix(HEADER).ok_or_else(invalid)?.lines() {
+    let grouped = data.starts_with(FOLDERS);
+    for line in data
+        .strip_prefix(if grouped { FOLDERS } else { HEADER })
+        .ok_or_else(invalid)?
+        .lines()
+    {
         let (url, title) = line.split_once('\t').ok_or_else(invalid)?;
-        let entry = Bookmark::new(url, title).ok_or_else(invalid)?;
+        let (title, folder) = if grouped {
+            title.split_once('\t').ok_or_else(invalid)?
+        } else {
+            (title, "")
+        };
+        if !valid_folder(folder) {
+            return Err(invalid());
+        }
+        let mut entry = Bookmark::new(url, title).ok_or_else(invalid)?;
+        entry.folder = folder.to_owned();
         if entry.url != url
             || entry.title != title
             || entries.len() >= MAX_ENTRIES
@@ -109,6 +136,61 @@ pub fn toggle(
 // Serialize competing writers across windows. Reread under the lock so that
 // altering one link cannot undo another window's edits to unrelated links.
 pub fn set(profile: &Path, item: &Bookmark, save: bool) -> io::Result<Vec<Bookmark>> {
+    update(profile, |items| {
+        let index = items.iter().position(|row| row.url == item.url);
+        match (save, index) {
+            (true, None) => items.insert(0, item.clone()),
+            (false, Some(i)) => {
+                items.remove(i);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    })
+}
+
+pub fn move_to(profile: &Path, item: &Bookmark, folder: &str) -> io::Result<Vec<Bookmark>> {
+    if !valid_folder(folder) {
+        return Err(invalid());
+    }
+    update(profile, |items| {
+        let current = items.iter_mut().find(|b| *b == item).ok_or_else(invalid)?;
+        current.folder = folder.to_owned();
+        Ok(true)
+    })
+}
+
+pub fn import(profile: &Path, from: &Path) -> io::Result<Vec<Bookmark>> {
+    let incoming = read_file(from)?;
+    update(profile, |items| {
+        let before = items.len();
+        for entry in incoming {
+            if !items.iter().any(|b| b.url == entry.url) {
+                items.push(entry);
+            }
+        }
+        Ok(items.len() != before)
+    })
+}
+
+pub fn export(profile: &Path, to: &Path) -> io::Result<()> {
+    let data = encode(&read(profile)?)?;
+    let mut file = File::create_new(to)?;
+    if let Err(error) = file
+        .write_all(data.as_bytes())
+        .and_then(|_| file.sync_all())
+    {
+        drop(file);
+        let _ = fs::remove_file(to);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn update(
+    profile: &Path,
+    change: impl FnOnce(&mut Vec<Bookmark>) -> io::Result<bool>,
+) -> io::Result<Vec<Bookmark>> {
     fs::create_dir_all(profile)?;
     let lock = OpenOptions::new()
         .create(true)
@@ -118,27 +200,10 @@ pub fn set(profile: &Path, item: &Bookmark, save: bool) -> io::Result<Vec<Bookma
         .open(profile.join("bookmarks.lock"))?;
     lock.try_lock()?;
     let mut items = read(profile)?;
-    let index = items.iter().position(|row| row.url == item.url);
-    match (save, index) {
-        (true, None) => items.insert(0, item.clone()),
-        (false, Some(i)) => {
-            items.remove(i);
-        }
-        _ => return Ok(items),
+    if !change(&mut items)? {
+        return Ok(items);
     }
-    let mut data = String::from(HEADER);
-    for entry in &items {
-        data.push_str(&entry.url);
-        data.push('\t');
-        data.push_str(&entry.title);
-        data.push('\n');
-    }
-    if items.len() > MAX_ENTRIES || data.len() > MAX_BYTES {
-        return Err(io::Error::new(
-            ErrorKind::StorageFull,
-            "Bookmark collection full",
-        ));
-    }
+    let data = encode(&items)?;
     // Stage in the same directory and preserve the original on any error.
     let temp = profile.join(format!("bookmarks-{}.tmp", std::process::id()));
     let mut file = File::create_new(&temp)?;
@@ -151,6 +216,28 @@ pub fn set(profile: &Path, item: &Bookmark, save: bool) -> io::Result<Vec<Bookma
         return Err(error);
     }
     Ok(items)
+}
+
+fn encode(items: &[Bookmark]) -> io::Result<String> {
+    let grouped = items.iter().any(|b| !b.folder.is_empty());
+    let mut data = String::from(if grouped { FOLDERS } else { HEADER });
+    for entry in items {
+        data.push_str(&entry.url);
+        data.push('\t');
+        data.push_str(&entry.title);
+        if grouped {
+            data.push('\t');
+            data.push_str(&entry.folder);
+        }
+        data.push('\n');
+    }
+    if items.len() > MAX_ENTRIES || data.len() > MAX_BYTES {
+        return Err(io::Error::new(
+            ErrorKind::StorageFull,
+            "Bookmark collection full",
+        ));
+    }
+    Ok(data)
 }
 
 #[cfg(test)]
@@ -313,5 +400,26 @@ mod tests {
         assert!(set(&profile.0, &entry, false).is_err());
         assert_eq!(read(&profile.0).unwrap(), [entry]);
         assert_eq!(fs::read(&temp).unwrap(), b"existing");
+    }
+
+    #[test]
+    fn portable_folders_merge_by_url_and_never_overwrite_files() {
+        let a = Profile::new();
+        let b = Profile::new();
+        let page = Bookmark::new("https://example.org/", "Book").unwrap();
+        set(&a.0, &page, true).unwrap();
+        let grouped = move_to(&a.0, &page, "Read & study").unwrap();
+        assert!(move_to(&a.0, &page, "stale").is_err());
+        assert!(move_to(&a.0, &grouped[0], "bad\tname").is_err());
+        let file = a.0.join("backup.tsv");
+        export(&a.0, &file).unwrap();
+        assert!(export(&a.0, &file).is_err());
+        assert_eq!(import(&b.0, &file).unwrap(), grouped);
+        assert_eq!(import(&b.0, &file).unwrap().len(), 1);
+        move_to(&b.0, &grouped[0], "").unwrap();
+        assert_eq!(read(&b.0).unwrap(), [page]);
+        fs::write(&file, "TeaTab bookmarks 2\nfile:///a\tB\tC\n").unwrap();
+        assert!(import(&b.0, &file).is_err());
+        assert_eq!(read(&b.0).unwrap().len(), 1);
     }
 }
