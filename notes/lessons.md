@@ -78,3 +78,4 @@
 - The Windows runner rejected a valid signed setup after verifying its hash and certificate. Inno pads its version strings to fixed widths. Accept trailing ASCII spaces only and continue rejecting extra characters, embedded NULs and a different version.
 - A forced runtime failure did not confirm restoration from a file callback. Verify the installed application after the copy phase, restore immediately on failure and check both the exit code and the restored hash.
 - The first reopened Brave trial failed the page count check. Prime all reopened profiles with a blank launch, select new-tab startup and retain the strict one-request and one-completion checks. Record the separate counts if a trial fails.
+- The next Brave trial counted one document but did not exit after a single window close. Avoid requesting a second window on launch. Close each distinct window owned by the test process and still require every tracked process to exit.

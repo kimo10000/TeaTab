@@ -58,7 +58,7 @@ function New-ComparisonCommand {
         }
         default {
             "--user-data-dir=$folder"; '--no-first-run'; '--no-default-browser-check'
-            '--window-size=1200,800'; '--new-window'
+            '--window-size=1200,800'
         }
     }
     foreach ($option in $options) {$start.ArgumentList.Add($option)}
@@ -99,9 +99,23 @@ function Find-ComparisonWindow {
 }
 
 function Wait-ComparisonClose {
-    if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(20000) -or $proc.ExitCode -ne 0) {
-        throw "$trial did not exit cleanly"
-    }
+    # A browser can own more than one native top-level window. Request close
+    # once per distinct handle on this test process. Never kill it or accept
+    # samples when the process or its descendants remain alive.
+    $seen=[Collections.Generic.HashSet[IntPtr]]::new()
+    $close=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        $proc.Refresh()
+        if ($proc.HasExited) {break}
+        $handle=$proc.MainWindowHandle
+        if ($handle -ne 0 -and $seen.Add($handle)) {
+            if (!$proc.CloseMainWindow() -and !$proc.HasExited) {
+                throw "$trial rejected close on a test window"
+            }
+        }
+    } while (!$proc.WaitForExit(300) -and $close.Elapsed.TotalSeconds -lt 25)
+    if (!$proc.HasExited) {throw "$trial still running after closing $($seen.Count) windows"}
+    if ($proc.ExitCode -ne 0) {throw "$trial exit code $($proc.ExitCode)"}
     if (!$launcher.HasExited -and !$launcher.WaitForExit(10000)) {throw "$trial launcher still running"}
     $wait=[Diagnostics.Stopwatch]::StartNew()
     do {
@@ -297,6 +311,15 @@ function Invoke-ComparisonSet([string]$Scenario,[int]$Pages) {
             if ($Scenario -eq 'loaded' -and $Pages -eq 0) {
                 # Warm the browser with a blank window only. This leaves no
                 # previous workload document for the browser to reopen.
+                if ($browser -in 'Chrome','Edge','Brave') {
+                    # Leave caches intact. A Chromium peer may restore an empty
+                    # previous window even with an explicit new-tab preference.
+                    # This path only exists inside the GUID test profile above.
+                    $sessions=Join-Path $folder 'Default/Sessions'
+                    if (Test-Path -LiteralPath $sessions -PathType Container) {
+                        Remove-Item -LiteralPath $sessions -Recurse -Force
+                    }
+                }
                 $Pages=1
                 Invoke-ComparisonTrial $Scenario reopened
             }
