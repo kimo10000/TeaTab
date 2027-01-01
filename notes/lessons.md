@@ -41,3 +41,8 @@
 - Keep the previous session intact until the settings change commits. A stale preference write must leave pending recovery available.
 - A failed navigation can leave the same source in place. Retire the prior session entry on the matching completion and only reinstate it from verified GET evidence. Ignore late completions.
 - Use the browser’s product version in setup. Read it from the executable to keep both Windows version labels aligned.
+
+## 2027-01-01 · [[research|Network filtering]]
+
+- A rule match can still fail to install a response. The failed-response test verifies that only a successful interception increments the count.
+- The on and off cases retain the same request observers. Record the result as a net change for this workload. A separate baseline is needed to isolate the observer cost.

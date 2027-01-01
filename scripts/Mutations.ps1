@@ -12,6 +12,11 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('blocking.rs','self.settings.borrow().exceptions.contains(&host)','false','blocking::tests::disabled_and_excepted_sites_do_not_load_the_engine'),
+        @('blocking.rs','!self.settings.borrow().disabled','true','blocking::tests::disabled_and_excepted_sites_do_not_load_the_engine'),
+        @('blocking.rs','block && respond()','block','blocking::tests::malformed_sources_and_failed_interception_never_count_as_blocked'),
+        @('blocking.rs','!matches!(method, "GET" | "HEAD")','false','blocking::tests::resource_types_and_method_are_part_of_the_decision'),
+        @('profile.rs','filtering(dir)? != *previous','false','profile::tests::filtering_is_isolated_validated_and_uses_stale_write_protection'),
         @('profile.rs','!Preferences::load(dir)?.history','false','profile::tests::pause_remove_and_clear_history_never_touch_other_profiles'),
         @('profile.rs','self.pending.is_some() ||','false ||','profile::tests::restart_keeps_order_skips_unsafe_links_and_protects_crash_record'),
         @('profile.rs','s.validate()?;', 'let _ = s;', 'profile::tests::malformed_snapshots_are_never_replayed_or_overwritten'),

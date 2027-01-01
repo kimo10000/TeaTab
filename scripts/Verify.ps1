@@ -17,6 +17,11 @@ if ($source.IndexOf('a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)') -lt 0 -or
     $source.IndexOf('a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)') -gt $source.IndexOf('SetSavesInProfile(false)')) {
     throw 'Permission requests must deny by default before optional API calls'
 }
+$adapters = @(Get-ChildItem "$root/src" -Filter *.rs -Recurse | Select-String -SimpleMatch '.SetResponse(')
+if ($adapters.Count -ne 1 -or $adapters[0].Filename -ne 'filtering.rs' -or
+    !$source.Contains('RequestedSourceKind(&mut source)') -or !$source.Contains('page.activity.install(web)')) {
+    throw 'Keep response handling isolated and retain source classification and unload protection'
+}
 Write-Host 'Decision pages and direct WebView2 configuration verified'
 
 . "$PSScriptRoot/ProcessTree.ps1"

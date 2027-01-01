@@ -129,3 +129,17 @@ The Windows workflow builds the setup executable, stages it alone in a fresh dir
 | Download a generated text file and clear the list | Saved bytes match and the file survives clearing. A separate slow transfer can be paused, resumed and canceled before completion. |
 
 Manual checks include physical Windows 10 and 11, keyboard focus at different DPI settings, site-specific credential prompts using a disposable account, policy-restricted machines and a clean machine missing WebView2. Check setup offline on an installed runtime and interrupted setup on a missing runtime. Keep normal profiles out of fault tests.
+
+## Milestone 4 network filtering
+
+The Windows workflow drives the installed TeaTab build. Only the sites are synthetic. The loopback server uses two distinct hosts and checks requests separately from script execution.
+
+| Action | Required observation |
+|---|---|
+| Navigate to the test page on 127.0.0.1 | A matching script on localhost fails without reaching the server. The same path on the page host and an unrelated third-party script both load and execute. |
+| Open Ad filtering, select Allow on, then reload | The counter shows one. The menu change causes no navigation. On explicit reload the previously blocked script executes. |
+| Restart using the same profile | The exception still applies. |
+| Launch a private window with the same test profile configured | The exception stays outside the private session. Switching filtering off and reloading permits the script. The regular preferences file remains byte-identical. |
+| Disable filtering before navigating in a fresh normal window | All scripts execute and no block is recorded. Two pairs in reverse order capture load time and private working sets. |
+
+Manual checks cover real sites, revoking an exception, hostnames longer than 80 characters, a second window changing the saved choices, and reloading after re-enabling filtering. Confirm that site permissions and keep-awake rules remain unchanged.

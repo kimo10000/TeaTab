@@ -348,6 +348,8 @@ function Save-Window($Process,[string]$Path) {
 . "$PSScriptRoot/Policy.ps1"
 . "$PSScriptRoot/Bookmarks.ps1"
 . "$PSScriptRoot/Everyday.ps1"
+. "$PSScriptRoot/Filtering.ps1"
+Invoke-FilteringCheck
 Invoke-EverydayCheck
 Invoke-BookmarkCheck
 Invoke-PolicyCheck
