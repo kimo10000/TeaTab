@@ -27,10 +27,14 @@ pub fn filter(
     args: &ICoreWebView2WebResourceRequestedEventArgs,
     blocker: &Blocker,
     document: &crate::navigation::Document,
+    debug: bool,
 ) -> Result<bool> {
     unsafe {
         let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
         args.ResourceContext(&mut context)?;
+        if debug {
+            crate::app::trace_state(context.0 as u64, "filter context");
+        }
         let kind = match context {
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => "image",
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => "script",
@@ -39,9 +43,20 @@ pub fn filter(
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST
             | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH => "xmlhttprequest",
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA => "media",
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER => {
+                // Only a browser-supplied destination can refine an untyped request.
+                let mut header = PWSTR::null();
+                args.Request()?
+                    .Headers()?
+                    .GetHeader(w!("Sec-Fetch-Dest"), &mut header)?;
+                let Some(kind) = destination(&take_pwstr(header)) else {
+                    return Ok(false);
+                };
+                kind
+            }
             _ => return Ok(false),
         };
-        if kind == "script" {
+        if debug && kind == "script" {
             crate::app::trace_state(0, "filter script observed");
         }
         let mut source = COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS::default();
@@ -53,8 +68,10 @@ pub fn filter(
         }
         let request = args.Request()?;
         let mut url = PWSTR::null();
-        web.Source(&mut url)?;
-        let mut top = take_pwstr(url);
+        let mut top = match web.Source(&mut url) {
+            Ok(()) => take_pwstr(url),
+            Err(_) => String::new(),
+        };
         if top.is_empty() || top == "about:blank" {
             let Some(first) = document.initial_source() else {
                 crate::app::trace_state(0, "filter no document");
@@ -66,6 +83,9 @@ pub fn filter(
         let mut uri = PWSTR::null();
         request.Uri(&mut uri)?;
         let target = take_pwstr(uri);
+        if debug && crate::sites::host(&top) != crate::sites::host(&target) {
+            crate::app::trace_state(0, "filter cross host");
+        }
         let mut method = PWSTR::null();
         request.Method(&mut method)?;
         Ok(
@@ -80,21 +100,36 @@ pub fn filter(
     }
 }
 
-pub fn register(filters: &ICoreWebView2_22) -> Result<()> {
-    // Activity already registered XHR, fetch and media for all sources.
-    for kind in [
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE,
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET,
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT,
-    ] {
-        unsafe {
-            filters.AddWebResourceRequestedFilterWithRequestSourceKinds(
-                w!("*"),
-                kind,
-                COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT,
-            )?;
-        }
+/// Never infer the type from a path suffix, which may also be a navigation.
+fn destination(value: &str) -> Option<&'static str> {
+    match value {
+        "script" => Some("script"),
+        "image" => Some("image"),
+        "style" => Some("stylesheet"),
+        "font" => Some("font"),
+        "audio" | "video" => Some("media"),
+        _ => None,
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_explicit_subresource_destinations_refine_other() {
+        for value in [
+            "",
+            "empty",
+            "document",
+            "frame",
+            "iframe",
+            "worker",
+            "serviceworker",
+            "object",
+            "script.js",
+        ] {
+            assert_eq!(super::destination(value), None);
+        }
+        assert_eq!(super::destination("script"), Some("script"));
+        assert_eq!(super::destination("style"), Some("stylesheet"));
+    }
 }

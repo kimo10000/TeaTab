@@ -85,45 +85,37 @@ impl Activity {
 
     pub fn install(
         self: &Rc<Self>,
-        web: &ICoreWebView2,
+        web: &Rc<ICoreWebView2>,
         blocker: Rc<crate::blocking::Blocker>,
-    ) -> Result<bool> {
+    ) -> Result<()> {
         unsafe {
             let mut token = 0;
-            let filters = web.cast::<ICoreWebView2_22>()?;
-            for kind in [
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
-            ] {
-                filters.AddWebResourceRequestedFilterWithRequestSourceKinds(
-                    w!("*"),
-                    kind,
-                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-                )?;
-            }
-
-            // One callback guarantees the unload guard sees the untouched request first.
-            let enabled = crate::filtering::register(&filters).is_ok();
+            // Bind this handler to the controller without retaining it on close.
+            let owner = Rc::downgrade(web);
+            let blocker_on = blocker.enabled();
+            let debug = std::env::var_os("TEATAB_CHECK_FILTER").is_some();
             let guard = self.clone();
             web.add_WebResourceRequested(
-                &WebResourceRequestedEventHandler::create(Box::new(move |sender, args| {
+                &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                     if args
                         .as_ref()
                         .is_none_or(|args| guard.request(args).is_err())
                     {
                         guard.pending_get.observe("", "");
                         guard.block();
-                    } else if enabled
-                        && blocker.enabled()
-                        && let (Some(web), Some(args)) = (sender, args)
+                        if debug {
+                            crate::app::trace_state(0, "filter guard unavailable");
+                        }
+                    } else if blocker.enabled()
+                        && let (Some(web), Some(args)) = (owner.upgrade(), args)
                     {
-                        match crate::filtering::filter(&web, &args, &blocker, &guard.pending_get) {
+                        match crate::filtering::filter(
+                            &web,
+                            &args,
+                            &blocker,
+                            &guard.pending_get,
+                            debug,
+                        ) {
                             Ok(true) => crate::app::trace_state(0, "request blocked"),
                             Ok(false) => (),
                             Err(_) => crate::app::trace_state(0, "filter metadata unavailable"),
@@ -133,10 +125,28 @@ impl Activity {
                 })),
                 &mut token,
             )?;
+            // One wildcard covers the guard and the blocker. Restrict the
+            // request type and source in the handler, after observing activity.
+            web.cast::<ICoreWebView2_22>()?
+                .AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    w!("*"),
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                )?;
+            if debug {
+                crate::app::trace_state(
+                    0,
+                    if blocker_on {
+                        "filter attached"
+                    } else {
+                        "filter off"
+                    },
+                );
+            }
             if self.install_vetoes(web).is_err() {
                 self.block();
             }
-            Ok(enabled)
+            Ok(())
         }
     }
 

@@ -84,7 +84,7 @@ fn permission(kind: COREWEBVIEW2_PERMISSION_KIND) -> Option<Permission> {
 
 pub struct Page {
     pub controller: Controller,
-    pub web: ICoreWebView2,
+    pub web: Rc<ICoreWebView2>,
     activity: Rc<Activity>,
     pub filtering: bool,
     closed: bool,
@@ -112,7 +112,7 @@ impl Page {
         blocker: Rc<crate::blocking::Blocker>,
     ) -> Result<Self> {
         unsafe {
-            let web = controller.CoreWebView2()?;
+            let web = Rc::new(controller.CoreWebView2()?);
             let mut page = Self {
                 filtering: false,
                 controller,
@@ -148,7 +148,7 @@ impl Page {
             // A mode change can enable unloading later. Observe the original
             // request from the start, even in Performance mode.
             match page.activity.install(web, blocker) {
-                Ok(ready) => page.filtering = ready,
+                Ok(()) => page.filtering = true,
                 Err(_) => page.activity.block(),
             }
             if !page.filtering {
