@@ -12,6 +12,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('private_dir.rs','.chain([500; 14])', '.chain([500; 0])', 'private_dir::tests::a_delayed_runtime_release_is_retried_without_delaying_normal_exits'),
         @('profile.rs','config.auto_update = options.auto_update;', 'config.auto_update = false;', 'profile::tests::list_options_preserve_the_stable_filter_profile_in_both_directions'),
         @('lists.rs','if !load(dir).is_err_and','if load(dir).is_err_and','lists::tests::recovery_preserves_bad_data_and_refuses_to_move_working_lists'),
         @('blocking.rs','inputs.into_iter().rev().filter','inputs.into_iter().filter','blocking::tests::imported_selectors_survive_large_generic_subscriptions'),

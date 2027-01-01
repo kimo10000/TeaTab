@@ -137,6 +137,7 @@ public sealed class TeaFixture : IDisposable
                     seen.AddOrUpdate(path, 1, (_,n) => n+1);
                     return; // close the socket without returning an HTTP response
                 } else if (path == "/blank") {
+                    seen.AddOrUpdate(path, 1, (_,n) => n+1);
                     html = "<!doctype html><script>location.replace('about:blank')</script>";
                 } else if (path.StartsWith("/size/")) {
                     viewport = path.Substring(6);

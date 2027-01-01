@@ -15,6 +15,8 @@ mod navigation;
 #[cfg(any(windows, test))]
 mod permissions;
 #[cfg(any(windows, test))]
+mod private_dir;
+#[cfg(any(windows, test))]
 mod profile;
 #[cfg(any(windows, test))]
 mod retention;

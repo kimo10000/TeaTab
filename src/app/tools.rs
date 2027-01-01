@@ -18,15 +18,15 @@ impl PrivateDirectory {
 }
 impl Drop for PrivateDirectory {
     fn drop(&mut self) {
-        // Chromium may briefly keep the directory open after COM teardown.
-        for _ in 0..30 {
-            match std::fs::remove_dir_all(&self.0) {
-                Ok(()) => return,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-                _ => std::thread::sleep(Duration::from_millis(100)),
-            }
-        }
-        trace_state(0, "private cleanup pending");
+        let removed = crate::private_dir::remove(&self.0);
+        trace_state(
+            0,
+            if removed {
+                "private cleanup complete"
+            } else {
+                "private cleanup pending"
+            },
+        );
     }
 }
 

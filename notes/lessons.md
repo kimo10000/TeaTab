@@ -58,3 +58,8 @@
 - The first installed list test timed out before the worker started. Pass the native full path to Windows file dialogs and check for a new worker event before waiting for compilation.
 - Adding fields to `blocking.toml` made the stable reader reject valid site exceptions. Test the old schema after edits in each version and preserve it during option changes.
 - Two installed tests wrote `retention.log`. Give prediction its own output and verify both traces after the unload tests finish.
+
+## 2027-01-01 · [[research|Milestone 5 release checks]]
+
+- A private test passed while its trace still contained a pending cleanup event. A lock lasting 3.4 seconds exceeded the old retry budget. Check root removal on clean exit and fail the installed test if cleanup stays pending.
+- The blank redirect timed out in the pull request run. The title alone could not prove that the preceding page had loaded or that the redirect was requested. Check both server events and the final address independently.

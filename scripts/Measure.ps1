@@ -48,7 +48,12 @@ function Test-Recovery($Process, [string]$Origin, [TeaFixture]$Server) {
     Wait-Condition { $Process.Refresh(); $Process.MainWindowTitle -eq 'New tab — TeaTab' } 'plus button'
     [TeaFixture]::Navigate($window, "$Origin/page/2")
     Wait-Title $Process 2
+    # A title can arrive while WebView2 is still refreshing the address.
+    Wait-Condition {
+        $Server.Visits('/done/2') -gt 0 -and [TeaFixture]::Address($window) -eq "$Origin/page/2"
+    } 'completed second page before redirect'
     [TeaFixture]::Navigate($window, "$Origin/blank")
+    Wait-Condition { $Server.Visits('/blank') -gt 0 } 'blank redirect request'
     Wait-Condition { [TeaFixture]::Address($window) -eq 'about:blank' } 'committed blank address'
     [TeaFixture]::Navigate($window, "$Origin/drop")
     Wait-Condition { $Server.Visits('/drop') -gt 0 } 'interrupted network request'

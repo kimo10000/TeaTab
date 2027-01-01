@@ -21,6 +21,10 @@ function Invoke-TestWindow([string]$Name,[string[]]$Arguments,[scriptblock]$Scen
         foreach ($p in Get-Tree $proc.Id) { $tracked[$p.IDProcess]=$p.ElapsedTime }
         if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(15000) -or $proc.ExitCode -ne 0) {throw "Unclean $Name exit"}
         $proc.WaitForExit()
+        if ('--private' -in $Arguments -and (!$driver.Trace.Contains('private cleanup complete') -or
+            $driver.Trace.Contains('private cleanup pending'))) {
+            throw "Unconfirmed private profile cleanup in $Name"
+        }
         Wait-Condition {
             $alive=@(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property IDProcess,ElapsedTime |
                 Where-Object {$tracked.ContainsKey($_.IDProcess) -and $tracked[$_.IDProcess] -eq $_.ElapsedTime})

@@ -161,3 +161,7 @@ Only the authorized Milestone 5 merge to main publishes v0.2.0 after the Windows
 | Subscribe to each official list, enable updates, age both timestamps in a disposable profile, restart and update manually. | Both sources refresh, the revision advances once per update and both can be removed. This live test runs on pushes to milestone-5. |
 
 For manual coverage, test signed-out news, shopping and video sites. Check essential controls, exceptions, consent dialogs and layout with filters on and off. Do not collect personal browsing traces.
+
+### Release regression checks
+
+Require a completed second test page and the redirect request before checking the native blank address. Every private test window must confirm that its temporary profile root is absent after shutdown. A Windows test holds a file open for 3.4 seconds and checks that cleanup succeeds once the handle closes. A separate simulated permanent lock checks the wait bound.
