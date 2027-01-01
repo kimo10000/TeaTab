@@ -96,3 +96,14 @@ Both variants start fully loaded. The warm baseline uses Performance. The manage
 - `public-pairs.csv` reports warm minus managed MiB only for complete rounds. Negative values mean the managed session used more memory.
 
 A server change, rate limit, redirect or network fault can invalidate a comparison. Report coverage alongside differences. These readings do not establish account access, media performance or results on other hardware.
+
+### Accepted Milestone 2 comparison
+
+[Windows run 53061930686](https://github.com/kimo10000/TeaTab/actions/runs/53061930686) confirmed all five signed-out pages before each comparison. Each managed case suspended four views and released the W3C view. Returning restored that document and resumed the other three. The fifth stayed selected during measurement.
+
+| Round | Warm, MiB | Managed, MiB | Difference, MiB |
+|---|---:|---:|---:|
+| 1 | 247.68 | 179.05 | 68.63 |
+| 2 | 247.47 | 181.59 | 65.88 |
+
+The unrounded samples averaged 247.57 and 180.32 MiB respectively. These figures apply to the accelerated five-page workload on the hosted desktop. The Milestone 3 bookmark checks use an isolated profile and run separately from all measured sessions.
