@@ -25,7 +25,7 @@ function Invoke-TaskManagerCheck {
             [TaskManagerTest]::Read($window,203,-1) -eq '1' -and
             [TaskManagerTest]::Read($window,204,-1) -match '^[0-9]+\.[0-9]%$'
         } 'a stable CPU interval for the initial browser' 15
-        foreach ($id in 201,202) {
+        foreach ($id in 201,202,209) {
             if ([TaskManagerTest]::Read($window,$id,-1) -notmatch '^[0-9]+\.[0-9] MiB$') {throw "Missing memory counter $id"}
         }
         Measure-TaskManager 'visible'
@@ -45,7 +45,7 @@ function Invoke-TaskManagerCheck {
             Select-Tool $driver 't'
             Wait-Condition {
                 [TaskManagerTest]::Read($window,207,0) -match '^1\tWaiting\tSite\t' -and
-                [TaskManagerTest]::Read($window,207,2) -match '^3\tActive\tSite\tFixture 3' -and
+                [TaskManagerTest]::Read($window,207,2) -match '^3\tActive\tSite\t[^\t]+\t~[0-9]+\.[0-9] MiB\tFixture 3$' -and
                 [int][TaskManagerTest]::Read($window,203,-1) -gt 1 -and
                 [TaskManagerTest]::Read($window,204,-1) -match '%$'
             } 'active and waiting rows with host protection' 20
@@ -62,13 +62,77 @@ function Invoke-TaskManagerCheck {
             if (![TaskManagerTest]::Finish($window,-1)) {throw 'Reopened task manager close failed'}
             Wait-Condition {[TaskManagerTest]::Find($window) -eq [IntPtr]::Zero} 'second task manager close'
         }
+        Invoke-TestWindow 'task-manager-actions' @('--load-all','--mode=performance',
+            "$origin/case/1","$origin/case/2","$origin/case/9","$origin/case/8") {
+            param($driver,$proc,$window)
+            Wait-Title $proc 8
+            Wait-Condition {
+                foreach ($id in 1,2,9,8) {if ($server.Visits("/ready/$id") -ne 1) {return $false}}
+                $server.Visits('/check/scroll-1') -ge 1 -and $driver.Trace.Contains('Tab 3 document ready')
+            } 'read-only pages, a draft and a scrolled document'
+            # Deliberately select tab 8 again to give it a real interaction.
+            [TeaFixture]::Tab($window,3,4,$false,3)
+            Select-Tool $driver 't'
+            Wait-Condition {
+                [TaskManagerTest]::Read($window,207,3) -match '^4\tActive\tNone\t[0-9]+s\t' -and
+                [TaskManagerTest]::Read($window,207,0) -match '^1\tWarm\tNone\tNone\t' -and
+                [TaskManagerTest]::Enabled($window,214)
+            } 'active input time and idle background candidates'
+            foreach($id in 210,211,212,215) {
+                if ([TaskManagerTest]::Enabled($window,$id)) {throw "Unexpected control enabled on active row $id"}
+            }
+            if (![TaskManagerTest]::Select($window,0)) {throw 'Selecting the first candidate failed'}
+            Wait-Condition {[TaskManagerTest]::Enabled($window,211)} 'first unload candidate'
+            if (![TaskManagerTest]::Click($window,213)) {throw 'Protect failed'}
+            Wait-Condition {
+                [TaskManagerTest]::Read($window,207,0) -match '^1\tWarm\tTab\t' -and
+                ![TaskManagerTest]::Enabled($window,210) -and ![TaskManagerTest]::Enabled($window,211)
+            } 'tab protection blocks both operations'
+            if (![TaskManagerTest]::Click($window,213)) {throw 'Unprotect failed'}
+            Wait-Condition {[TaskManagerTest]::Enabled($window,210)} 'unprotected background page'
+            if (![TaskManagerTest]::Click($window,210)) {throw 'Suspend failed'}
+            Wait-Condition {
+                [TaskManagerTest]::Read($window,207,0) -match '^1\tSuspended\t' -and
+                [TaskManagerTest]::Enabled($window,212)
+            } 'confirmed manual suspension'
+            if (![TaskManagerTest]::Click($window,212)) {throw 'Resume failed'}
+            Wait-Condition {
+                [TaskManagerTest]::Read($window,207,0) -match '^1\tWarm\t' -and
+                [TaskManagerTest]::Read($window,207,3) -match '^4\tActive\t'
+            } 'background resume without a switch'
+            if (![TaskManagerTest]::Select($window,2)) {throw 'Selecting scrolled page failed'}
+            Wait-Condition {[TaskManagerTest]::Enabled($window,211)} 'eligible scrolled page'
+            if (![TaskManagerTest]::Click($window,211)) {throw 'Unload failed'}
+            Wait-Condition {
+                [TaskManagerTest]::Read($window,207,2) -match '^3\tUnloaded\tNone\t[^\t]+\tNo view\t' -and
+                [TaskManagerTest]::Read($window,206,-1) -match '^(No change|[0-9]+\.[0-9] MiB (less|more))$'
+            } 'confirmed manual unload and private working set change' 20
+            if (![TaskManagerTest]::Click($window,214)) {throw 'Unload eligible tabs failed'}
+            Wait-Condition {
+                [TaskManagerTest]::Read($window,208,-1) -match '^Unloaded 1 of 2 candidates' -and
+                [TaskManagerTest]::Read($window,207,0) -match '^1\tUnloaded\t' -and
+                [TaskManagerTest]::Read($window,207,1) -match '^2\tWarm\t' -and
+                [TaskManagerTest]::Read($window,207,3) -match '^4\tActive\t' -and
+                [TaskManagerTest]::Read($window,206,-1) -match '^(No change|[0-9]+\.[0-9] MiB (less|more))$'
+            } 'bulk release retains active page and resumes the refused draft' 25
+            if ($CaptureWindow) {Save-Window $proc "$dir/TeaTab-manager-actions.png"}
+            if (![TaskManagerTest]::Click($window,212)) {throw 'Restore failed'}
+            Wait-Title $proc 9
+            Wait-Condition {$server.Visits('/check/scroll-2') -ge 1} 'task manager restores scroll position'
+            [TeaFixture]::Tab($window,1,4,$false,2)
+            Wait-Title $proc 2
+            Wait-Condition {$server.Visits('/check/draft') -gt 0} 'retained draft after manual bulk unload'
+            if ($server.Visits('/case/1') -ne 1 -or $server.Visits('/case/2') -ne 1 -or
+                $server.Visits('/case/8') -ne 1 -or $server.Visits('/case/9') -ne 2 -or
+                [TaskManagerTest]::Find($window) -ne [IntPtr]::Zero) {throw 'Unexpected restore or background reload'}
+        }
         Invoke-TestWindow 'task-manager-private' @('--private',"$origin/page/4") {
             param($driver,$proc,$window)
             Wait-Condition {$driver.Trace.Contains('Tab 1 document ready')} 'private fixture'
             Select-Tool $driver 't'
-            Wait-Condition {[TaskManagerTest]::Read($window,207,0) -ceq "1`tActive`tNone`tPrivate tab"} 'private title suppression'
+            Wait-Condition {[TaskManagerTest]::Read($window,207,0) -cmatch '^1\tActive\tNone\t[^\t]+\t[^\t]+\tPrivate tab$'} 'private title suppression'
             # Close the owner while its modeless window is still visible.
         }
     } finally {$server.Dispose()}
-    Write-Host 'Native task manager verified counters, lazy selection, warm state, private title suppression and owner shutdown'
+    Write-Host 'Native task manager verified counters, renderer estimates, timing, protection, suspension, resume, guarded unload, bulk, restore, lazy selection, private titles and shutdown'
 }

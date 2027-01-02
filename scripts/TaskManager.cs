@@ -46,6 +46,27 @@ public static class TaskManagerTest {
         return buffer.ToString();
     }
 
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr control);
+
+    public static bool Enabled(IntPtr owner, int id) {
+        var window=Find(owner);
+        return window!=IntPtr.Zero && IsWindowEnabled(GetDlgItem(window,id));
+    }
+
+    public static bool Select(IntPtr owner, int row) {
+        var window=Find(owner);
+        return window!=IntPtr.Zero &&
+            SendMessageTimeoutW(GetDlgItem(window,207),0x0186,row,IntPtr.Zero,2,1000,out var result)!=IntPtr.Zero &&
+            result.ToInt64()==row && PostMessageW(window,0x0111,(1<<16)|207,0); // LBN_SELCHANGE
+    }
+
+    public static bool Click(IntPtr owner, int id) {
+        var window=Find(owner);
+        if(window==IntPtr.Zero || id<210 || id>215) return false;
+        var button=GetDlgItem(window,id);
+        return IsWindowEnabled(button) && PostMessageW(button,0x00F5,0,0); // BM_CLICK
+    }
+
     public static bool Finish(IntPtr owner, int row) {
         var window=Find(owner);
         if (window==IntPtr.Zero) return false;
