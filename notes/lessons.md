@@ -79,3 +79,4 @@
 - A forced runtime failure did not confirm restoration from a file callback. Verify the installed application after the copy phase, restore immediately on failure and check both the exit code and the restored hash.
 - The first reopened Brave trial failed the page count check. Prime all reopened profiles with a blank launch, select new-tab startup and retain the strict one-request and one-completion checks. Record the separate counts if a trial fails.
 - The next Brave trial counted one document but did not exit after a single window close. Avoid requesting a second window on launch. Close each distinct window owned by the test process and still require every tracked process to exit.
+- Brave exited correctly in the reopened one-page case but stopped on a five-page close. Its multi-tab confirmation defaults to enabled. Turn that prompt off in the disposable benchmark profile and continue to require a clean process tree.

@@ -287,7 +287,13 @@ function Invoke-ComparisonSet([string]$Scenario,[int]$Pages) {
         # In a new, isolated profile, select new-tab startup rather than
         # restoring the last session in addition to command-line documents.
         $null=New-Item -ItemType Directory -Path "$folder/Default"
-        '{"session":{"restore_on_startup":5}}' | Set-Content "$folder/Default/Preferences" -Encoding ascii
+        $preferences=@{session=@{restore_on_startup=5}}
+        if ($browser -eq 'Brave') {
+            # The multi-tab close confirmation otherwise blocks unattended
+            # WM_CLOSE. This preference belongs to the new test profile only.
+            $preferences.brave=@{enable_window_closing_confirm=$false}
+        }
+        $preferences | ConvertTo-Json -Depth 3 -Compress | Set-Content "$folder/Default/Preferences" -Encoding ascii
     }
     if ($browser -eq 'Firefox') {
         # Local to this disposable profile. Avoid first-use pages and the
