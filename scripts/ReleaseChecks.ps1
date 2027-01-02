@@ -1,4 +1,4 @@
-# Run the public GitHub check only on the development branch, with a clean profile.
+# Run the public GitHub check on selected pushes, with a clean profile.
 function Invoke-ReleaseCheck {
     Invoke-TestWindow 'updates' @() {
         param($driver,$proc,$window)

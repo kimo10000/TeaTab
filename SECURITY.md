@@ -1,6 +1,6 @@
 # TeaTab security and privacy
 
-The v0.2.0 release and the Milestone 6 development build are unsigned. TeaTab has not undergone a formal security audit.
+The v0.3.0 release is unsigned. It supports manual update checks and requires manual installation. TeaTab has not undergone a formal security audit.
 
 ## Trust boundary
 

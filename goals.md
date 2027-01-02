@@ -6,7 +6,7 @@
 - Keep manual release checks for every normal window. Signed installations can opt into daily checks and installation on clean exit. Restore the previous application if the replacement fails its runtime probe.
 - Exercise real Authenticode and installer checks on ephemeral Windows runners with a disposable identity. Production requires the publisher’s trusted certificate. Keep test signatures and private keys out of published artifacts.
 - Exercise upgrade compatibility with both published versions and compare the installed browsers with matched local workloads. Retain raw measurements, report missing cases and separate lazy tabs from loaded pages.
-- Stay on milestone-6 pending owner review. No release or merge in this step.
+- Publish the reviewed merge as v0.3.0 with one unsigned setup EXE. Keep automatic installation restricted to trusted signed builds.
 
 ## 2027-01-01 · Milestone 5 accepted
 

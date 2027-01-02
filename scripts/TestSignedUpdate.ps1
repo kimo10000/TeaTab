@@ -39,6 +39,20 @@ function Wait-Condition([scriptblock]$Condition,[string]$Label,[int]$Timeout=35)
     } while ($clock.Elapsed.TotalSeconds -lt $Timeout)
     throw "Timeout during $Label"
 }
+function Set-FixtureVersion([string]$Version) {
+    # Change only the local teatab package inside the disposable checkout.
+    # A stable checkout also needs a distinct older client for this exercise.
+    $pattern = '(^name = "teatab"\r?\nversion = ")[0-9]+\.[0-9]+\.[0-9]+(?:-dev)?(")\r?$'
+    foreach ($path in 'Cargo.toml','Cargo.lock') {
+        $file=Join-Path $work $path
+        $contents=[IO.File]::ReadAllText($file)
+        $match=[regex]::Matches($contents,$pattern,'Multiline')
+        if ($match.Count -ne 1) {throw "Expected one TeaTab package in $path"}
+        $start=$match[0].Groups[1].Index + $match[0].Groups[1].Length
+        $end=$match[0].Groups[2].Index
+        [IO.File]::WriteAllText($file,$contents.Substring(0,$start) + $Version + $contents.Substring($end))
+    }
+}
 function Build-Client {
     $env:RUSTFLAGS='-C target-feature=+crt-static'
     & cargo build --locked --release --target-dir "$work/target"
@@ -123,6 +137,7 @@ pub fn installer(_: crate::updates::Offer, mut file:impl Write) -> io::Result<()
 }
 '@
     Set-Content -LiteralPath ./src/https.rs -Value $injected
+    Set-FixtureVersion '0.3.0-dev'
     Build-Client
     Save-Setup previous $identity
     if ((Invoke-TestSetup previous) -ne 0) {throw 'Signed setup failed'}
@@ -132,9 +147,7 @@ pub fn installer(_: crate::updates::Offer, mut file:impl Write) -> io::Result<()
     $original=(Get-FileHash $exe).Hash
     Set-Content "$profile/keep.txt" 'preserve me'
     Copy-Item "$root/src/https.rs" './src/https.rs' -Force
-    foreach ($path in 'Cargo.toml','Cargo.lock') {
-        [IO.File]::WriteAllText("$work/$path",[IO.File]::ReadAllText("$work/$path").Replace('version = "0.3.0-dev"','version = "0.3.0"'))
-    }
+    Set-FixtureVersion '0.3.0'
     Build-Client
     Save-Setup foreign $other
     Save-Setup stable $identity

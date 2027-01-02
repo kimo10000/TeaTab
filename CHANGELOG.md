@@ -1,9 +1,9 @@
 # TeaTab release history
 
-## Unreleased · Milestone 6
+## [v0.3.0](https://github.com/kimo10000/TeaTab/releases/tag/v0.3.0) · 2027-01-02
 
-- Check stable releases in a normal window. Signed installations can opt into verified updates on exit or cancel an individual download.
-- Verify SHA-256, Windows trust, the exact signing certificate, product version and original filename before launching setup. Back up the executable and check the replacement during upgrades.
+- Check for new versions from the TeaTab updates menu. The public installer is unsigned. Close TeaTab and run the new installer manually to upgrade. Private windows skip update checks.
+- In signed builds, opt into verified updates on exit or cancel a pending download. The signed updater checks the SHA-256 digest, Windows trust, exact certificate, version and filename. It backs up the executable and restores it if the replacement fails the runtime check.
 - Choose whether setup should create a missing desktop shortcut. Reinstalling remembers the choice and preserves existing shortcuts.
 - Test the signed upgrade path and compatibility with earlier installations. Compare startup and local browsing across TeaTab, Edge, Chrome, Brave and Firefox. Export the measurements as CSV, JSON and Markdown.
 

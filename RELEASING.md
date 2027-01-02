@@ -1,8 +1,10 @@
-# Preparing one signed Windows installer
+# Releasing one Windows installer
 
-## Development builds
+## Public v0.3.0 build
 
-The branch identifies itself as `0.3.0-dev`. The default Windows job builds an unsigned preview. It can check release notes. It cannot install updates automatically. The current public v0.2.0 build predates app updates. Its users must install the first signed release manually.
+The authorized Milestone 6 merge builds an unsigned `0.3.0` browser and installer. The release job checks both versions, verifies the tested setup hash, publishes one EXE and checks the tag, asset digest and anonymous download. All earlier releases remain available. This build can check for updates. It requires manual installation, including the first upgrade to a signed release.
+
+The following procedure covers a future release with a trusted publisher certificate. The isolated signing tests never supply release artifacts.
 
 ## Publisher build
 

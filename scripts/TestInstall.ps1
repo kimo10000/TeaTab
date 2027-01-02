@@ -16,10 +16,10 @@ function Invoke-Setup([string]$Exe, [string]$Options) {
     $process = Start-Process $Exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $Options" -WorkingDirectory $box -PassThru -Wait
     if ($process.ExitCode) {throw "Unexpected setup exit $($process.ExitCode)"}
 }
-# Exercise a return to the published build on this branch only. Verify both
+# Exercise a return to the published build on selected pushes. Verify both
 # hashes before use, then remove its installation before the clean setup test.
 $stable=''
-if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6') {
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6','refs/heads/main') {
     $release=Join-Path $box 'stable-setup.exe'
     $stable=Join-Path $box 'stable-browser.exe'
     $url='https://github.com/kimo10000/TeaTab/releases/download/v0.1.0/TeaTab-Setup.exe'

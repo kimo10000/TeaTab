@@ -1,6 +1,8 @@
 # TeaTab research and decisions
 
-## 2027-01-01 · Milestone 6
+## 2027-01-02 · Milestone 6
+
+- Without a publisher certificate, release v0.3.0 unsigned. Verify the tag, asset digest and public download.
 
 - [GitHub release assets](https://docs.github.com/en/rest/releases/assets) include a digest. It detects a mismatched file. Require [Windows trust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust) and the running app’s exact signing certificate for publisher continuity.
 - Sign the app, [setup and uninstaller](https://jrsoftware.org/ishelp/topic_setup_signtool.htm) together. A changed certificate needs a manual upgrade. Preserve existing desktop shortcuts.

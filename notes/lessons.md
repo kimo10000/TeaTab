@@ -80,3 +80,8 @@
 - The first reopened Brave trial failed the page count check. Prime all reopened profiles with a blank launch, select new-tab startup and retain the strict one-request and one-completion checks. Record the separate counts if a trial fails.
 - The next Brave trial counted one document but did not exit after a single window close. Avoid requesting a second window on launch. Close each distinct window owned by the test process and still require every tracked process to exit.
 - Brave exited correctly in the reopened one-page case but stopped on a five-page close. Its multi-tab confirmation defaults to enabled. Turn that prompt off in the disposable benchmark profile and continue to require a clean process tree.
+
+## 2027-01-02 · Release preparation
+
+- Changing the package to a stable version would give the signing rehearsal two identical version numbers. Set the version of the TeaTab package only in the disposable copy. Verify both manifest files with LF and CRLF line endings.
+- The runtime fault test restores the previous executable only during signed updater installs. Describe the ordinary installer’s preflight check separately in release notes.

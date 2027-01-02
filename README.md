@@ -8,15 +8,15 @@ TeaTab is a Rust browser prototype for Windows 10 and 11 x64. The tab strip and 
 
 [**Download TeaTab-Setup.exe for Windows x64**](https://github.com/kimo10000/TeaTab/releases/latest/download/TeaTab-Setup.exe) · [Release notes and checksum](https://github.com/kimo10000/TeaTab/releases/latest)
 
-Run the downloaded EXE. This single installer adds TeaTab to the Start menu and desktop for the current Windows user. It includes the C runtime and WebView2 loader in the application. On a PC missing Evergreen, setup uses Microsoft's signed bootstrapper to fetch the runtime, which needs an internet connection. The installer itself is unsigned. Keep Windows security checks enabled.
+Run the downloaded EXE. This single installer adds TeaTab to the Start menu for the current Windows user. The desktop shortcut is optional. It includes the C runtime and WebView2 loader in the application. On a PC missing Evergreen, setup uses Microsoft's signed bootstrapper to fetch the runtime, which needs an internet connection. The installer itself is unsigned. Keep Windows security checks enabled.
 
 Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the browser profile and downloaded files on disk. The [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml) also produces a separate application binary for developers with WebView2 already installed.
 
-## Milestone 6 development build
+## Updates in v0.3.0
 
-The download above is the stable release. The `milestone-6` branch is **0.3.0-dev**. Its installer always adds a Start menu entry. Setup can add a missing desktop shortcut. Reinstalls remember the selection. Clearing the option leaves an existing shortcut in place.
+Setup can add a missing desktop shortcut. Reinstalls remember the selection. Clearing the option leaves an existing shortcut in place.
 
-Open **Alt+F → TeaTab updates → Check for updates** in a normal window. The dialog shows your version and the latest stable release. The public v0.2.0 installer and ordinary development builds are unsigned. Use the release page to install those versions manually. Close TeaTab before running setup.
+Open **Alt+F → TeaTab updates → Check for updates** in a normal window. The dialog shows your version and the latest stable release. The public v0.3.0 build supports manual updates. Close TeaTab and run the latest installer from the release page. This also upgrades v0.1.0 and v0.2.0 while keeping your profile.
 
 Signed installations can download a newer verified installer and apply it on exit. Choose **Automatically update on exit** to enable an immediate check and subsequent checks at startup, at most once every 24 hours. The option starts off. **Cancel pending update** drops the current download or staged installer. Clearing the automatic option also cancels its pending installation. Close every TeaTab window for installation to succeed. If the menu reports an incomplete update, check again or use the release page.
 
@@ -54,7 +54,7 @@ TeaTab starts with [18 built-in rules](src/network_rules.txt) for selected third
 
 Normal windows save these choices for future launches. An exception covers the exact hostname across ports and web schemes. It excludes subdomains. Each private window starts with the defaults and forgets changes when closed. Counts reset on exit.
 
-**New in v0.2.0** · Additional filters and the tab comparison are optional. To upgrade from v0.1.0, close TeaTab and run the new setup EXE. Your saved site exceptions and other profile data stay in place.
+Additional filters and the tab comparison are optional. Upgrading preserves saved site exceptions.
 
 ### Additional filters
 
