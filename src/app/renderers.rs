@@ -67,11 +67,19 @@ fn process_list(infos: Collection, samples: &[Process]) -> Result<Vec<(Vec<u32>,
             let mut frames = Vec::new();
             let mut other_frames = false;
             trace_state(0, "renderer found");
-            let iter = detail.AssociatedFrameInfos()?.GetIterator()?;
+            // The iterator borrows the runtime's frame collection. Keep that
+            // COM reference alive until the last frame has been read.
+            let collection = detail.AssociatedFrameInfos()?;
+            trace_state(0, "renderer collection ready");
+            let iter = collection.GetIterator()?;
+            trace_state(0, "renderer iterator ready");
             let mut more = BOOL::default();
             iter.HasCurrent(&mut more)?;
+            trace_state(0, "renderer iterator checked");
             while more.as_bool() {
-                let item = iter.GetCurrent()?.cast::<ICoreWebView2FrameInfo2>()?;
+                let current = iter.GetCurrent()?;
+                trace_state(0, "renderer frame returned");
+                let item = current.cast::<ICoreWebView2FrameInfo2>()?;
                 let mut ty = COREWEBVIEW2_FRAME_KIND::default();
                 item.FrameKind(&mut ty)?;
                 if ty == COREWEBVIEW2_FRAME_KIND_MAIN_FRAME {
