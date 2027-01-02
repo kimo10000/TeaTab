@@ -63,18 +63,20 @@ function Invoke-TaskManagerCheck {
             Wait-Condition {[TaskManagerTest]::Find($window) -eq [IntPtr]::Zero} 'second task manager close'
         }
         Invoke-TestWindow 'task-manager-actions' @('--load-all','--mode=performance',
-            "$origin/case/1","$origin/case/2","$origin/case/9","$origin/case/8") {
+            "$origin/case/1","$origin/case/2","$origin/case/8","$origin/case/9") {
             param($driver,$proc,$window)
-            Wait-Title $proc 8
+            Wait-Title $proc 9
             Wait-Condition {
-                foreach ($id in 1,2,9,8) {if ($server.Visits("/ready/$id") -ne 1) {return $false}}
-                $server.Visits('/check/scroll-1') -ge 1 -and $driver.Trace.Contains('Tab 3 document ready')
+                foreach ($id in 1,2,8,9) {if ($server.Visits("/ready/$id") -ne 1) {return $false}}
+                $server.Visits('/check/scroll-1') -ge 1 -and $driver.Trace.Contains('Tab 4 document ready')
             } 'read-only pages, a draft and a scrolled document'
-            # Deliberately select tab 8 again to give it a real interaction.
-            [TeaFixture]::Tab($window,3,4,$false,3)
+            # The initial scroll event needs a visible page. Hide it only after
+            # the browser reports its position and record a deliberate selection.
+            [TeaFixture]::Tab($window,2,4,$false,3)
+            Wait-Title $proc 8
             Select-Tool $driver 't'
             Wait-Condition {
-                [TaskManagerTest]::Read($window,207,3) -match '^4\tActive\tNone\t[0-9]+s\t' -and
+                [TaskManagerTest]::Read($window,207,2) -match '^3\tActive\tNone\t[0-9]+s\t' -and
                 [TaskManagerTest]::Read($window,207,0) -match '^1\tWarm\tNone\tNone\t' -and
                 [TaskManagerTest]::Enabled($window,214)
             } 'active input time and idle background candidates'
@@ -98,13 +100,13 @@ function Invoke-TaskManagerCheck {
             if (![TaskManagerTest]::Click($window,212)) {throw 'Resume failed'}
             Wait-Condition {
                 [TaskManagerTest]::Read($window,207,0) -match '^1\tWarm\t' -and
-                [TaskManagerTest]::Read($window,207,3) -match '^4\tActive\t'
+                [TaskManagerTest]::Read($window,207,2) -match '^3\tActive\t'
             } 'background resume without a switch'
-            if (![TaskManagerTest]::Select($window,2)) {throw 'Selecting scrolled page failed'}
+            if (![TaskManagerTest]::Select($window,3)) {throw 'Selecting scrolled page failed'}
             Wait-Condition {[TaskManagerTest]::Enabled($window,211)} 'eligible scrolled page'
             if (![TaskManagerTest]::Click($window,211)) {throw 'Unload failed'}
             Wait-Condition {
-                [TaskManagerTest]::Read($window,207,2) -match '^3\tUnloaded\tNone\t[^\t]+\tNo view\t' -and
+                [TaskManagerTest]::Read($window,207,3) -match '^4\tUnloaded\tNone\t[^\t]+\tNo view\t' -and
                 [TaskManagerTest]::Read($window,206,-1) -match '^(No change|[0-9]+\.[0-9] MiB (less|more))$'
             } 'confirmed manual unload and private working set change' 20
             if (![TaskManagerTest]::Click($window,214)) {throw 'Unload eligible tabs failed'}
@@ -112,19 +114,36 @@ function Invoke-TaskManagerCheck {
                 [TaskManagerTest]::Read($window,208,-1) -match '^Unloaded 1 of 2 candidates' -and
                 [TaskManagerTest]::Read($window,207,0) -match '^1\tUnloaded\t' -and
                 [TaskManagerTest]::Read($window,207,1) -match '^2\tWarm\t' -and
-                [TaskManagerTest]::Read($window,207,3) -match '^4\tActive\t' -and
+                [TaskManagerTest]::Read($window,207,2) -match '^3\tActive\t' -and
                 [TaskManagerTest]::Read($window,206,-1) -match '^(No change|[0-9]+\.[0-9] MiB (less|more))$'
             } 'bulk release retains active page and resumes the refused draft' 25
             if ($CaptureWindow) {Save-Window $proc "$dir/TeaTab-manager-actions.png"}
             if (![TaskManagerTest]::Click($window,212)) {throw 'Restore failed'}
             Wait-Title $proc 9
             Wait-Condition {$server.Visits('/check/scroll-2') -ge 1} 'task manager restores scroll position'
-            [TeaFixture]::Tab($window,1,4,$false,2)
+            [TeaFixture]::Tab($window,1,4,$false,3)
             Wait-Title $proc 2
             Wait-Condition {$server.Visits('/check/draft') -gt 0} 'retained draft after manual bulk unload'
             if ($server.Visits('/case/1') -ne 1 -or $server.Visits('/case/2') -ne 1 -or
                 $server.Visits('/case/8') -ne 1 -or $server.Visits('/case/9') -ne 2 -or
                 [TaskManagerTest]::Find($window) -ne [IntPtr]::Zero) {throw 'Unexpected restore or background reload'}
+        }
+        Invoke-TestWindow 'task-manager-stop' @('--load-all','--mode=performance',
+            "$origin/case/12","$origin/case/13","$origin/case/14") {
+            param($driver,$proc,$window)
+            Wait-Title $proc 14
+            Wait-Condition {
+                $driver.Trace.Contains('Tab 1 document ready') -and $driver.Trace.Contains('Tab 2 document ready')
+            } 'two background documents for cancellation'
+            Select-Tool $driver 't'
+            Wait-Condition {[TaskManagerTest]::Enabled($window,214)} 'bulk action ready'
+            if (![TaskManagerTest]::StartAndStop($window)) {throw 'Stopping a bulk request failed'}
+            Wait-Condition {[TaskManagerTest]::Read($window,208,-1) -eq 'Stopped. Completed 0 of 2.'} 'cancellation before release'
+            Start-Sleep -Milliseconds 2300
+            if ([TaskManagerTest]::Enabled($window,215) -or $driver.Trace.Contains(' unloaded') -or
+                [TaskManagerTest]::Read($window,207,0) -notmatch '^1\tWarm\t' -or
+                [TaskManagerTest]::Read($window,207,1) -notmatch '^2\tWarm\t' -or
+                [TaskManagerTest]::Read($window,207,2) -notmatch '^3\tActive\t') {throw 'A late callback overrode Stop'}
         }
         Invoke-TestWindow 'task-manager-private' @('--private',"$origin/page/4") {
             param($driver,$proc,$window)

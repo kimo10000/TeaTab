@@ -67,6 +67,17 @@ public static class TaskManagerTest {
         return IsWindowEnabled(button) && PostMessageW(button,0x00F5,0,0); // BM_CLICK
     }
 
+    public static bool StartAndStop(IntPtr owner) {
+        var window=Find(owner);
+        if(window==IntPtr.Zero) return false;
+        var start=GetDlgItem(window,214);
+        var stop=GetDlgItem(window,215);
+        // Queue both clicks before waiting. The owner enables Stop when
+        // handling the first button and revokes the pending suspension.
+        return IsWindowEnabled(start) && !IsWindowEnabled(stop) &&
+            PostMessageW(start,0x00F5,0,0) && PostMessageW(stop,0x00F5,0,0);
+    }
+
     public static bool Finish(IntPtr owner, int row) {
         var window=Find(owner);
         if (window==IntPtr.Zero) return false;
