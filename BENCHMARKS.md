@@ -183,3 +183,5 @@ The separate 50 and 100 slot trials visited three pages each. Resuming after sus
 ## Task manager overhead
 
 The Milestone 7 installer test records three whole-tree private working set samples at least 1.1 seconds apart in each phase of a single blank window. It checks the closed baseline, visible manager and closed manager in that order. The window must remain a single process throughout. Average PrivateWSBytes per phase and divide by 1,048,576 for MiB. The samples include menus, native controls, allocator and OS cache effects. This short test cannot establish a leak or typical overhead for a browsing session.
+
+For manual unloads the manager measures private working set immediately before the request. After at least one successful release, it uses the first regular sample one to nine seconds after the operation ends. An absent or late reading gives no estimate. An increase is shown as more RAM. Changes smaller than half of 0.1 MiB round to no change. Changes include unrelated activity across the process tree. They cannot be attributed to individual pages or added to renderer estimates.

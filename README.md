@@ -28,7 +28,20 @@ The `milestone-7` branch builds **0.4.0-dev**. The download at the top of this p
 
 Open **Task manager** with **Shift+Esc** or from the three-dot menu. It refreshes every two seconds while you browse. Select a row and press Enter or double-click it to go to that tab. Close the manager with Esc. A waiting tab loads only when selected. Private windows show generic tab labels.
 
-The totals cover this process and its descendants. Tabs can share processes. Private working set measures resident memory. Private commit measures committed memory. CPU uses two consecutive samples and all logical processors. A process joining or leaving the tree makes that interval unavailable. See [measurement notes](BENCHMARKS.md).
+Select a background row to manage it without switching pages.
+
+| Control | What happens |
+|---|---|
+| Suspend / Resume | Pause a background page or wake it in place. |
+| Protect / Unprotect | Toggle protection for this tab. Protection wakes a suspended page. A separate site rule can still keep it awake. |
+| Unload / Restore | Check a page before releasing it. Restore switches to the tab, reloads its address and attempts to return to the saved scroll position. |
+| Unload eligible tabs / Stop | Check background tabs one at a time. Stop or close the manager to cancel pending work. Completed unloads remain restorable. |
+
+Manual actions skip the idle delay. The [unload safeguards and limitations](#managing-memory) still apply. A refused page that was warm resumes in the background. **Last input** shows approximate time since an observed foreground interaction or deliberate tab selection. **None** means no interaction was observed.
+
+**Total RAM** adds the working sets of TeaTab and its descendants. Shared pages can count more than once. **Private working set** shows private resident RAM. **Private commit** includes committed memory outside RAM. CPU needs two consecutive readings with the same process identities.
+
+**Renderer** shows an estimate (~) for a single main renderer. Shared processes and unknown readings have no byte estimate. **Est. RAM saved** shows how much private RAM the entire process tree used before and after the last successful manual unload or batch. Other activity can make usage rise. See [measurement notes](BENCHMARKS.md#task-manager-overhead).
 
 ## Everyday controls
 

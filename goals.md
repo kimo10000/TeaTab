@@ -2,9 +2,9 @@
 
 ## 2027-01-02 · Milestone 7
 
-- Build the native task manager described in section 7 of the [specification](SPEC.md). Reuse the existing two-second sampling interval and expose the difference between private working set and private commit.
-- Start with Shift+Esc and the tools menu, CPU across a stable process set, tab states, protection and switching by tab identity. Opening the monitor must never start a page. Keep private titles out of rows.
-- Remaining work includes safe suspend, unload, resume and protection controls, bulk actions and interaction timing. Gate per-tab estimates on reliable attribution. Keep the existing activity checks and LRU policy.
+- Complete the native task manager in [section 7](SPEC.md). Use Shift+Esc or Tools for two-second process totals, protection, lifecycle and foreground interaction times. Opening the window must leave waiting pages untouched and private titles hidden.
+- Let users suspend, resume, protect, restore and unload individual tabs or unload eligible background tabs in sequence. Require the same checks as automatic unload. Preserve the live LRU policy.
+- Show an estimate only for a uniquely owned main renderer. Distinguish private working set, total working sets and committed memory. Measure the net private RAM change around a successful manual unload.
 - Work on milestone-7 only. Keep the public installer on v0.3.0 until separate release approval.
 
 ## 2027-01-02 · Milestone 6 accepted

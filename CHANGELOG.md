@@ -3,6 +3,8 @@
 ## Unreleased · Milestone 7
 
 - Open the native task manager with Shift+Esc. View private memory, CPU, process count and tab state while browsing. Switch to a tab by selecting its row. Private windows hide page titles.
+- Suspend, resume, protect, unload and restore tabs in the manager. Unload eligible background tabs together or stop the queue. Retain unsafe pages and wake previously warm pages on refusal.
+- Show the time since the last observed interaction, summed working sets, private memory of a single-owner renderer when available and the measured change after a manual unload.
 
 ## [v0.3.0](https://github.com/kimo10000/TeaTab/releases/tag/v0.3.0) · 2027-01-02
 

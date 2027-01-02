@@ -4,7 +4,8 @@
 
 - The [five-browser comparison](https://github.com/kimo10000/TeaTab/actions/runs/53221135737) had stable CPU counters for only 143 of 200 intervals. Match PID and creation time across the entire tree. Withhold partial totals.
 - Reuse kernel and user times already read for the toolbar. Collect individual CPU samples only while the manager is open. WebView2 can share renderers across tabs, so display process-tree totals.
-- Use a native modeless dialog. A selection resolves a stable tab ID on the UI thread. Only a deliberate switch can start a waiting page.
+- A modeless dialog posts tab identity and row revision to the owner. Reject stale commands so a Resume cannot become a Restore. Process bulk requests serially to allow cancellation.
+- Match [associated frames](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2processextendedinfo) against stable controllers and process identities. Require one main frame. Sample only foreground input timing. Whole-tree changes after unloading include unrelated work.
 
 ## 2027-01-02 · Milestone 6
 

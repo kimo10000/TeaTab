@@ -1,6 +1,6 @@
 # TeaTab principles
 
-Decisions adopted 2026-12-31. 
+Adopted 2026-12-31.
 
 1. Protect users and their data first. When goals compete, favor site compatibility, responsiveness, memory and features in that order. A soft budget can request suspension. Only a confirmed suspended page with a verified read-only navigation may unload. On uncertainty, retain it. Never persist private page contents.
 2. Keep the Win32 toolbar independent of page content. Use Direct2D, a native edit control and direct WebView2 bindings. Keep the browser sandbox, certificate checks, SmartScreen and runtime user agent intact. No webpage bridge, injected globals or manual default-handler changes.
@@ -16,4 +16,4 @@ Decisions adopted 2026-12-31.
 12. Compare policies at equal capacity before changing tab eviction. Keep learning local, optional and transient. Never train on private windows. Fetch third-party lists only with consent. Validate a complete replacement before changing working rules. Never execute downloaded commands.
 13. Require consent for app updates. For automatic installation, verify the stable version, digest, Windows trust and same signing certificate. Apply only on clean exit. Private windows never update.
 
-14. Reuse process samples. Require matching process identities across CPU intervals. Never attribute shared process memory to a single tab.
+14. Reuse process samples. Check CPU identities and frame ownership. Never apportion shared RAM. Manual actions obey automatic unload safeguards.

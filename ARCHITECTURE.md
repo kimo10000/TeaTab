@@ -37,3 +37,7 @@ Only [fixed HTTPS endpoints](src/https.rs) are available to the list and release
 ## Native task manager
 
 [The modeless window](src/app/monitor.rs) consumes the same two-second [snapshot](src/memory.rs) as the toolbar. It requests one initial sample on opening. Only an open manager retains CPU counters. [CPU aggregation](src/metrics.rs) checks every PID and creation time. Missing samples break the interval. A tab selection posts its stable identity to the host queue and uses normal activation. Closing the dialog releases its state. Private titles and addresses never enter the row labels.
+
+[Manual commands](src/app/management.rs) capture the displayed revision, tab identity, controller and lifecycle. Check them before acting and recheck every queued entry. A suspension gets ten seconds for confirmation. Only the current inspection ticket can release the page. Stop cancels outstanding work and wakes a previously warm page. Ordinary LRU selection pauses during the command. A restoration uses normal activation.
+
+[Renderer estimates](src/app/renderers.rs) match the WebView2 process list to the measured PID and creation time. Discard delayed responses, changed frame membership and ambiguous IDs. A renderer with a single known main frame can supply private resident bytes. Subframe ownership and shared processes remain unassigned. The browser keeps interaction timestamps only in memory and samples input age during continuous foreground ownership of the active tab.

@@ -194,10 +194,16 @@ The [Windows test](scripts/TaskManager.ps1) opens the installed app from disposa
 
 | User action | Expected result |
 |---|---|
-| Open Task manager on a new tab and wait for a second reading. | The browser still has one process. CPU becomes numeric and the two memory counters are separate. |
+| Open Task manager on a new tab and wait for a second reading. | The browser still has one process. CPU becomes numeric and total working set, private working set and private commit are separate. |
 | Close the dialog with an unfinished address. | The draft remains available if the original page stayed current. |
 | Inspect protected waiting tabs with an active page. | Rows show the correct protection and lifecycle. Background documents receive no requests. |
 | Select a waiting tab and choose Go to tab. | Exactly that tab loads. The previous page becomes warm. |
+| Select a protected candidate, remove protection and suspend it. | Suspend and Unload are disabled during protection. A confirmed suspension enables Resume. |
+| Resume that page in the background. | It becomes warm with no new navigation. The current document remains active. |
+| Open the manager after selecting a tab. | Its input age is visible. A never-visited waiting tab has no view. A solitary renderer on a supported runtime has a marked estimate. |
+| Unload a scrolled page, then unload eligible tabs with a draft open. | The safe pages release. A refused draft returns to warm. Only a completed release starts a new RAM comparison. |
+| Restore the first unloaded page. Return to the form. | The page reloads exactly once at the original position. The unchanged form still contains the draft. |
+| On a desktop, stop a large queue or change a candidate's protection. | Remaining pages stay loaded on Stop. A protected candidate stays awake. Late confirmations cannot override these choices. |
 | Open the manager in a private window, then exit the browser. | Private titles are masked and the temporary profile and dialog close with their owner. |
 | On a desktop, use Shift+Esc with the address or page focused. Press Esc, then try a double-click. | A single manager opens, Esc returns focus and double-click switches to the chosen live tab. |
 
