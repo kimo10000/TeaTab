@@ -8,6 +8,7 @@ param(
     [ValidateRange(3,120)][int]$Samples = 5,
     [ValidateRange(3,120)][int]$SettleSeconds = 10,
     [switch]$CaptureWindow,
+    [switch]$TaskManagerOnly,
     [switch]$ExerciseBudget,
     [switch]$PublicSites,
     [string]$StableTeaTab
@@ -354,6 +355,11 @@ function Save-Window($Process,[string]$Path) {
 . "$PSScriptRoot/Policy.ps1"
 . "$PSScriptRoot/Bookmarks.ps1"
 . "$PSScriptRoot/Everyday.ps1"
+if ($TaskManagerOnly) {
+    . "$PSScriptRoot/TaskManager.ps1"
+    Invoke-TaskManagerCheck
+    return
+}
 . "$PSScriptRoot/Filtering.ps1"
 $previousFilterCheck = $env:TEATAB_CHECK_FILTER
 try {

@@ -35,6 +35,7 @@ function Invoke-TaskManagerCheck {
         Wait-Condition {[TeaFixture]::Address($window) -ceq 'unfinished search'} 'restored address draft'
         Measure-TaskManager 'closed'
     }
+    $diagnostics=@{Estimate=$false}
     $server = [TeaFixture]::new()
     $origin = "http://127.0.0.1:$($server.Port)"
     try {
@@ -45,10 +46,21 @@ function Invoke-TaskManagerCheck {
             Select-Tool $driver 't'
             Wait-Condition {
                 [TaskManagerTest]::Read($window,207,0) -match '^1\tWaiting\tSite\t' -and
-                [TaskManagerTest]::Read($window,207,2) -match '^3\tActive\tSite\t[^\t]+\t~[0-9]+\.[0-9] MiB\tFixture 3$' -and
+                [TaskManagerTest]::Read($window,207,2) -match '^3\tActive\tSite\t[^\t]+\t[^\t]+\tFixture 3$' -and
                 [int][TaskManagerTest]::Read($window,203,-1) -gt 1 -and
                 [TaskManagerTest]::Read($window,204,-1) -match '%$'
             } 'active and waiting rows with host protection' 20
+            # Check attribution separately so a runtime failure cannot hide
+            # unrelated lifecycle results. No title or address is logged.
+            try {
+                Wait-Condition {
+                    [TaskManagerTest]::Read($window,207,2) -match '^3\tActive\tSite\t[^\t]+\t~[0-9]+\.[0-9] MiB\tFixture 3$'
+                } 'private working set estimate on a single renderer' 12
+                $diagnostics.Estimate=$true
+            } catch {
+                Write-Host 'No single-renderer estimate on the active page'
+                Write-Host $driver.Trace
+            }
             if ($server.Visits('/page/1') -or $server.Visits('/page/2')) {throw 'Task manager visited a waiting tab'}
             if ($CaptureWindow) {Save-Window $proc "$dir/TeaTab-task-manager.png"}
             if (![TaskManagerTest]::Finish($window,0)) {throw 'Go to tab failed'}
@@ -153,5 +165,6 @@ function Invoke-TaskManagerCheck {
             # Close the owner while its modeless window is still visible.
         }
     } finally {$server.Dispose()}
+    if (!$diagnostics.Estimate) {throw 'Single-renderer estimate missing on the local page'}
     Write-Host 'Native task manager verified counters, renderer estimates, timing, protection, suspension, resume, guarded unload, bulk, restore, lazy selection, private titles and shutdown'
 }

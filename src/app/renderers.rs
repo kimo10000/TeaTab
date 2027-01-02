@@ -1,6 +1,6 @@
 //! Match only main frames belonging to this window against the same process
 //! sample as the totals. The asynchronous reply never holds a page alive.
-use super::{Event, Tab, enqueue};
+use super::{Event, Tab, enqueue, trace_state};
 use crate::{
     engine::Environment,
     memory,
@@ -85,6 +85,9 @@ fn process_list(infos: Collection, samples: &[Process]) -> Result<Vec<(Vec<u32>,
             if frames.is_empty() {
                 continue;
             }
+            if other_frames {
+                trace_state(0, "renderer includes subframes");
+            }
             let pid = u32::try_from(pid).map_err(|_| Error::from(E_FAIL))?;
             // Only the one-frame case can carry a byte estimate. Subframes
             // may belong to other tabs. Missing counters are never zero.
@@ -93,6 +96,9 @@ fn process_list(infos: Collection, samples: &[Process]) -> Result<Vec<(Vec<u32>,
                 .find(|p| p.pid == pid && !other_frames)
                 .filter(|p| memory::still_current(p))
                 .and_then(|p| p.resident);
+            if bytes.is_none() && !other_frames {
+                trace_state(0, "renderer missing process sample");
+            }
             result.push((frames, bytes));
         }
     }
@@ -109,8 +115,10 @@ impl Renderers {
     ) {
         if self.pending.take().is_some() {
             self.values.clear();
+            trace_state(0, "renderer mapping deadline");
         }
         let Some(frames) = owners(tabs) else {
+            trace_state(0, "renderer waiting for frame identities");
             self.invalidate();
             return;
         };
@@ -119,6 +127,7 @@ impl Renderers {
         }
         self.owners = frames;
         let Some(api) = env.and_then(|e| e.cast::<ICoreWebView2Environment13>().ok()) else {
+            trace_state(0, "renderer mapping unavailable");
             self.values.clear();
             return;
         };
@@ -133,6 +142,7 @@ impl Renderers {
         if unsafe { api.GetProcessExtendedInfos(&done) }.is_ok() {
             self.pending = Some(ticket);
         } else {
+            trace_state(0, "renderer mapping request refused");
             self.values.clear();
         }
     }
@@ -153,17 +163,40 @@ impl Renderers {
         if at.elapsed() > Duration::from_secs(2) {
             return;
         }
-        let Some(data) = infos.and_then(|i| process_list(i, samples).ok()) else {
+        let Some(infos) = infos else {
+            trace_state(0, "renderer mapping callback failed");
             return;
         };
+        let data = match process_list(infos, samples) {
+            Ok(data) => data,
+            Err(e) => {
+                if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
+                    eprintln!("Renderer enumeration unavailable {:?}", e.code());
+                }
+                return;
+            }
+        };
+        if data.is_empty() {
+            trace_state(0, "renderer list has no main frame");
+        }
         // A controller may have navigated or gone away since the sample.
         // An apparently exclusive process might have had a second owner.
         let Some(reply) = owners(tabs) else { return };
         if !metrics::stable_owners(&self.owners, &reply) {
+            trace_state(0, "renderer owner changed");
             return;
         }
         for (view, frame) in reply {
-            self.values.insert(view, metrics::classify(frame, &data));
+            let value = metrics::classify(frame, &data);
+            trace_state(
+                0,
+                match value {
+                    Renderer::Exclusive(_) => "renderer estimate ready",
+                    Renderer::Shared => "renderer shared",
+                    Renderer::Unknown => "renderer mapping unknown",
+                },
+            );
+            self.values.insert(view, value);
         }
     }
 

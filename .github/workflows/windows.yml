@@ -47,6 +47,11 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
+      - name: Exercise the native task manager before the full installer suite
+        if: github.ref == 'refs/heads/milestone-7'
+        run: |
+          cargo build --locked
+          ./scripts/Measure.ps1 -TeaTab ./target/debug/TeaTab.exe -TaskManagerOnly -CaptureWindow -OutputDir ./measurements/task-manager
       - name: Test critical mutations in a temporary copy
         run: ./scripts/Mutations.ps1
       - name: Confirm clean tests after mutation checks
