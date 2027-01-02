@@ -1,6 +1,6 @@
 //! Match only main frames belonging to this window against the same process
 //! sample as the totals. The asynchronous reply never holds a page alive.
-use super::{Event, Tab, enqueue, trace_state};
+use super::{Event, Tab, enqueue};
 use crate::{
     engine::Environment,
     memory,
@@ -66,19 +66,14 @@ fn process_list(infos: Collection, samples: &[Process]) -> Result<Vec<(Vec<u32>,
             info.ProcessId(&mut pid)?;
             let mut frames = Vec::new();
             let mut other_frames = false;
-            trace_state(0, "renderer found");
-            // The iterator borrows the runtime's frame collection. Keep that
-            // COM reference alive until the last frame has been read.
+            // Keep the backing COM collection alive for the entire iteration.
+            // A temporary here can leave the native iterator dangling.
             let collection = detail.AssociatedFrameInfos()?;
-            trace_state(0, "renderer collection ready");
             let iter = collection.GetIterator()?;
-            trace_state(0, "renderer iterator ready");
             let mut more = BOOL::default();
             iter.HasCurrent(&mut more)?;
-            trace_state(0, "renderer iterator checked");
             while more.as_bool() {
                 let current = iter.GetCurrent()?;
-                trace_state(0, "renderer frame returned");
                 let item = current.cast::<ICoreWebView2FrameInfo2>()?;
                 let mut ty = COREWEBVIEW2_FRAME_KIND::default();
                 item.FrameKind(&mut ty)?;
@@ -89,14 +84,10 @@ fn process_list(infos: Collection, samples: &[Process]) -> Result<Vec<(Vec<u32>,
                 } else {
                     other_frames = true;
                 }
-                trace_state(0, "renderer frame read");
                 iter.MoveNext(&mut more)?;
             }
             if frames.is_empty() {
                 continue;
-            }
-            if other_frames {
-                trace_state(0, "renderer includes subframes");
             }
             let pid = u32::try_from(pid).map_err(|_| Error::from(E_FAIL))?;
             // Only the one-frame case can carry a byte estimate. Subframes
@@ -106,9 +97,6 @@ fn process_list(infos: Collection, samples: &[Process]) -> Result<Vec<(Vec<u32>,
                 .find(|p| p.pid == pid && !other_frames)
                 .filter(|p| memory::still_current(p))
                 .and_then(|p| p.resident);
-            if bytes.is_none() && !other_frames {
-                trace_state(0, "renderer missing process sample");
-            }
             result.push((frames, bytes));
         }
     }
@@ -125,11 +113,8 @@ impl Renderers {
     ) {
         if self.pending.take().is_some() {
             self.values.clear();
-            trace_state(0, "renderer mapping deadline");
         }
-        trace_state(0, "renderer checking views");
         let Some(frames) = owners(tabs) else {
-            trace_state(0, "renderer waiting for frame identities");
             self.invalidate();
             return;
         };
@@ -138,7 +123,6 @@ impl Renderers {
         }
         self.owners = frames;
         let Some(api) = env.and_then(|e| e.cast::<ICoreWebView2Environment13>().ok()) else {
-            trace_state(0, "renderer mapping unavailable");
             self.values.clear();
             return;
         };
@@ -151,10 +135,8 @@ impl Renderers {
                 Ok(())
             }));
         if unsafe { api.GetProcessExtendedInfos(&done) }.is_ok() {
-            trace_state(0, "renderer request submitted");
             self.pending = Some(ticket);
         } else {
-            trace_state(0, "renderer mapping request refused");
             self.values.clear();
         }
     }
@@ -167,7 +149,6 @@ impl Renderers {
         at: Instant,
         samples: &[Process],
     ) {
-        trace_state(0, "renderer reply received");
         if self.pending != Some(ticket) {
             return;
         }
@@ -176,39 +157,17 @@ impl Renderers {
         if at.elapsed() > Duration::from_secs(2) {
             return;
         }
-        let Some(infos) = infos else {
-            trace_state(0, "renderer mapping callback failed");
+        let Some(data) = infos.and_then(|i| process_list(i, samples).ok()) else {
             return;
         };
-        trace_state(0, "renderer enumerating frames");
-        let data = match process_list(infos, samples) {
-            Ok(data) => data,
-            Err(_) => {
-                trace_state(0, "renderer enumeration failed");
-                return;
-            }
-        };
-        if data.is_empty() {
-            trace_state(0, "renderer list has no main frame");
-        }
         // A controller may have navigated or gone away since the sample.
         // An apparently exclusive process might have had a second owner.
         let Some(reply) = owners(tabs) else { return };
         if !metrics::stable_owners(&self.owners, &reply) {
-            trace_state(0, "renderer owner changed");
             return;
         }
         for (view, frame) in reply {
-            let value = metrics::classify(frame, &data);
-            trace_state(
-                0,
-                match value {
-                    Renderer::Exclusive(_) => "renderer estimate ready",
-                    Renderer::Shared => "renderer shared",
-                    Renderer::Unknown => "renderer mapping unknown",
-                },
-            );
-            self.values.insert(view, value);
+            self.values.insert(view, metrics::classify(frame, &data));
         }
     }
 

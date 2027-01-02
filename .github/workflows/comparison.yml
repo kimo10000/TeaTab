@@ -10,6 +10,8 @@ on:
       - 'scripts/Fixture.cs'
       - 'src/app.rs'
       - 'src/app/monitor.rs'
+      - 'src/app/management.rs'
+      - 'src/app/renderers.rs'
       - 'src/memory.rs'
       - 'src/metrics.rs'
       - 'src/engine.rs'

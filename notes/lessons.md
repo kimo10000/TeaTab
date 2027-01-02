@@ -91,3 +91,4 @@
 - A simulated process replacement with the same PID would produce a false CPU delta. Test the creation time as well as the PID. A changed process set breaks that interval.
 - Keep drafts attached to the original tab, controller and address. A replacement in the same row must never receive the previous tab’s draft.
 - A regression test kept an estimate after the controller set shrank from two owners to one. Require the entire owner set to match at sample and reply. A surviving renderer alone cannot establish exclusive ownership.
+- The live manager exited with Windows error 0xC0000005 while reading renderer frames. Keep the WebView2 frame collection alive until its iterator is dropped. Check the browser exit status and a numeric reading on a loaded page before the longer installer tests.

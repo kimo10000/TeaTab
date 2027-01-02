@@ -190,7 +190,7 @@ The Windows job tests the normal installer and the real public GitHub metadata a
 
 ## Milestone 7 task manager
 
-The [Windows test](scripts/TaskManager.ps1) opens the installed app from disposable profiles. It uses the native menu and inspects only controls owned by the test browser. Unit tests cover shortcut modifiers, key repeat, bad samples, title sanitization and stale drafts.
+The [Windows test](scripts/TaskManager.ps1) uses disposable profiles. On milestone-7 it runs first against a debug build and again against the installed release build. The early check writes its own measurements under a separate task-manager directory. It uses the native menu and inspects only controls owned by the test browser. Unit tests cover shortcut modifiers, key repeat, bad samples, title sanitization and stale drafts.
 
 | User action | Expected result |
 |---|---|
