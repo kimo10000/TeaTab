@@ -2,13 +2,18 @@ name: Browser comparisons
 on:
   workflow_dispatch:
   push:
-    branches: [milestone-6]
+    branches: [milestone-6, milestone-7]
     paths:
       - '.github/workflows/comparison.yml'
       - 'scripts/Compare*'
       - 'scripts/ProcessTree.ps1'
       - 'scripts/Fixture.cs'
       - 'src/app.rs'
+      - 'src/app/monitor.rs'
+      - 'src/app/management.rs'
+      - 'src/app/renderers.rs'
+      - 'src/memory.rs'
+      - 'src/metrics.rs'
       - 'src/engine.rs'
       - 'src/lifecycle.rs'
 permissions:

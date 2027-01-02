@@ -15,6 +15,8 @@ mod lifecycle;
 #[cfg(any(windows, test))]
 mod lists;
 #[cfg(any(windows, test))]
+mod metrics;
+#[cfg(any(windows, test))]
 mod navigation;
 #[cfg(any(windows, test))]
 mod permissions;

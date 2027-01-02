@@ -68,7 +68,7 @@ function Invoke-TestSetup([string]$Name,[string]$Extra='') {
     if (!$proc.WaitForExit(90000)) {throw "Timeout during setup $Name"}
     return $proc.ExitCode
 }
-function Set-Feed([string]$Name,[string]$Tag='0.3.0',[switch]$WrongDigest) {
+function Set-Feed([string]$Name,[string]$Tag='0.4.0',[switch]$WrongDigest) {
     $file=Get-Item "$area/$Name.exe"
     $sha=(Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
     if ($WrongDigest) {$sha='0'*64}
@@ -107,7 +107,7 @@ function Test-Window([string]$Scenario,[string]$Keys,[string]$Expected,[switch]$
             $blocked=$false
             try {$f=[IO.File]::OpenWrite($stage);$f.Dispose()} catch [IO.IOException] {$blocked=$true}
             if (!$blocked) {throw 'Verified file could be rewritten'}
-            if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.3.0-dev') {throw 'Installed before closing'}
+            if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.4.0-dev') {throw 'Installed before closing'}
         }
         if ($Cancel) {
             Select-Tool $driver 'up'
@@ -137,7 +137,7 @@ pub fn installer(_: crate::updates::Offer, mut file:impl Write) -> io::Result<()
 }
 '@
     Set-Content -LiteralPath ./src/https.rs -Value $injected
-    Set-FixtureVersion '0.3.0-dev'
+    Set-FixtureVersion '0.4.0-dev'
     Build-Client
     Save-Setup previous $identity
     if ((Invoke-TestSetup previous) -ne 0) {throw 'Signed setup failed'}
@@ -147,7 +147,7 @@ pub fn installer(_: crate::updates::Offer, mut file:impl Write) -> io::Result<()
     $original=(Get-FileHash $exe).Hash
     Set-Content "$profile/keep.txt" 'preserve me'
     Copy-Item "$root/src/https.rs" './src/https.rs' -Force
-    Set-FixtureVersion '0.3.0'
+    Set-FixtureVersion '0.4.0'
     Build-Client
     Save-Setup foreign $other
     Save-Setup stable $identity
@@ -171,7 +171,7 @@ pub fn installer(_: crate::updates::Offer, mut file:impl Write) -> io::Result<()
     Test-Window 'digest mismatch' 'uc' 'update verification failed'
     Set-Feed foreign
     Test-Window 'trusted but different signer' 'uc' 'update verification failed'
-    Set-Feed stable '0.3.1'
+    Set-Feed stable '0.4.1'
     Test-Window 'signed installer version mismatch' 'uc' 'update verification failed'
     Set-Feed stable
     Test-Window 'manual update cancellation and file lock' 'uc' 'update ready' -Cancel
@@ -191,7 +191,7 @@ pub fn installer(_: crate::updates::Offer, mut file:impl Write) -> io::Result<()
     Wait-Condition {!@(Get-Process -Name TeaTab-Setup -ErrorAction SilentlyContinue).Count} 'setup exit'
     Assert-TeaTabSignature $signer $exe
     Assert-TeaTabSignature $signer "$install/unins000.exe"
-    if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.3.0' -or (Get-Content "$profile/keep.txt") -ne 'preserve me') {throw 'Profile or installed version mismatch'}
+    if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.4.0' -or (Get-Content "$profile/keep.txt") -ne 'preserve me') {throw 'Profile or installed version mismatch'}
     Test-Window 'new build startup and cleanup' '' ''
     if (Test-Path "$install/TeaTab.Update/pending.txt") {throw 'Incomplete update marker remained'}
     Write-Host 'Verified signed installation on exit and profile preservation'

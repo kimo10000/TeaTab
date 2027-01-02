@@ -2,7 +2,7 @@ name: Signed upgrade
 on:
   workflow_dispatch:
   push:
-    branches: [milestone-6]
+    branches: [milestone-6, milestone-7]
     paths:
       - '.github/workflows/signed-upgrade.yml'
       - 'scripts/Install.ps1'

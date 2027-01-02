@@ -85,3 +85,10 @@
 
 - Changing the package to a stable version would give the signing rehearsal two identical version numbers. Set the version of the TeaTab package only in the disposable copy. Verify both manifest files with LF and CRLF line endings.
 - The runtime fault test restores the previous executable only during signed updater installs. Describe the ordinary installer’s preflight check separately in release notes.
+
+## 2027-01-02 · Task manager
+
+- A simulated process replacement with the same PID would produce a false CPU delta. Test the creation time as well as the PID. A changed process set breaks that interval.
+- Keep drafts attached to the original tab, controller and address. A replacement in the same row must never receive the previous tab’s draft.
+- A regression test kept an estimate after the controller set shrank from two owners to one. Require the entire owner set to match at sample and reply. A surviving renderer alone cannot establish exclusive ownership.
+- The live manager exited with Windows error 0xC0000005 while reading renderer frames. Keep the WebView2 frame collection alive until its iterator is dropped. Check the browser exit status and a numeric reading on a loaded page before the longer installer tests.

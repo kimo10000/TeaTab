@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    branches: [main, milestone-1, milestone-2, milestone-3, milestone-4, milestone-5, milestone-6]
+    branches: [main, milestone-1, milestone-2, milestone-3, milestone-4, milestone-5, milestone-6, milestone-7]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -49,6 +49,11 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
+      - name: Exercise the native task manager before the full installer suite
+        if: github.ref == 'refs/heads/milestone-7'
+        run: |
+          cargo build --locked
+          ./scripts/Measure.ps1 -TeaTab ./target/debug/TeaTab.exe -TaskManagerOnly -CaptureWindow -OutputDir ./measurements/task-manager
       - name: Test critical mutations in a temporary copy
         run: ./scripts/Mutations.ps1
       - name: Confirm clean tests after mutation checks
@@ -61,7 +66,7 @@ jobs:
         id: installer
         run: |
           $version = (Get-Item ./target/release/TeaTab.exe).VersionInfo.ProductVersion
-          if ($version -ne '0.3.0') { throw "Unexpected TeaTab release version $version" }
+          if ($version -ne '0.4.0') { throw "Unexpected TeaTab release version $version" }
           Write-Host "TeaTab release version $version"
           ./scripts/Install.ps1
           $setupVersion = (Get-Item ./target/setup/TeaTab-Setup.exe).VersionInfo.ProductVersion.TrimEnd(' ')
@@ -112,14 +117,14 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish TeaTab v0.3.0 and verify the public installer
+    name: Publish TeaTab v0.4.0 and verify the public installer
     needs: windows
-    # Authorize this release only on the M6 merge from the reviewed M5 base.
+    # Authorize this release only on the M7 merge from the reviewed M6 base.
     if: >-
       github.event_name == 'push' && github.repository == 'kimo10000/TeaTab' &&
       github.ref == 'refs/heads/main' &&
-      github.event.before == '98d564535c807ec81892d8d1e3aedcc6e72cee2a' &&
-      startsWith(github.event.head_commit.message, 'Merge Milestone 6 into main')
+      github.event.before == 'cfdf649036bf4faca82270987eee7ac2b1faed24' &&
+      startsWith(github.event.head_commit.message, 'Merge Milestone 7 into main')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -138,9 +143,9 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           gh api "repos/$repo/commits/$GITHUB_SHA/pulls" | jq -e --arg sha "$GITHUB_SHA" --arg repo "$repo" '
             any(.[]; .merged_at != null and .merge_commit_sha == $sha and
-              .base.ref == "main" and .head.ref == "milestone-6" and
+              .base.ref == "main" and .head.ref == "milestone-7" and
               .head.repo.full_name == $repo and .base.repo.full_name == $repo)'
-          tag=v0.3.0
+          tag=v0.4.0
           file=TeaTab-Setup.exe
           [[ "$SETUP_HASH" =~ ^[0-9a-f]{64}$ ]]
           gh run download "$GITHUB_RUN_ID" -R "$repo" -n TeaTab-Setup -D installer
@@ -148,18 +153,19 @@ jobs:
           test ! -L "installer/$file"
           echo "$SETUP_HASH  installer/$file" | sha256sum --check
           base="https://github.com/$repo/releases/download/$tag"
-          current=$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq '.[] | select(.ref=="refs/tags/v0.3.0") | .object.sha')
+          current=$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq '.[] | select(.ref=="refs/tags/v0.4.0") | .object.sha')
           if [[ -z "$current" ]]; then
             cat > notes.md <<EOF
           [**Download TeaTab for Windows x64**]($base/$file)
 
           Run **$file** on Windows 10 or 11. Setup installs TeaTab for your account. If WebView2 Evergreen is missing, setup needs internet access to install it.
 
-          **New in v0.3.0**
+          **New in v0.4.0**
 
-          - Check for new versions from **Alt+F → TeaTab updates → Check for updates** in a normal window. Private windows skip these checks.
-          - Choose whether to create a desktop shortcut. Setup remembers your choice and keeps any existing shortcut.
-          - Setup checks that TeaTab can load WebView2 before installing the browser.
+          - Open **Task manager** with **Shift+Esc** or from the tools menu. See memory, CPU, process count, last interaction and tab state.
+          - Suspend, resume, protect or unload a background tab. Restore an unloaded tab or switch to a page from the list.
+          - Unload eligible background tabs together. Stop the queue at any time. TeaTab keeps pages that fail its safety checks.
+          - See estimates for individually owned renderers and the overall change in private RAM after a manual unload. Shared memory stays unassigned.
 
           **Upgrading** — Close TeaTab and run the single EXE. Setup preserves your profile. This release is unsigned, so updates require manual installation. Automatic installation requires a trusted signed build.
 

@@ -19,7 +19,7 @@ function Invoke-Setup([string]$Exe, [string]$Options) {
 # Exercise a return to the published build on selected pushes. Verify both
 # hashes before use, then remove its installation before the clean setup test.
 $stable=''
-if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6','refs/heads/main') {
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6','refs/heads/milestone-7','refs/heads/main') {
     $release=Join-Path $box 'stable-setup.exe'
     $stable=Join-Path $box 'stable-browser.exe'
     $url='https://github.com/kimo10000/TeaTab/releases/download/v0.1.0/TeaTab-Setup.exe'
@@ -82,9 +82,18 @@ if ($stable) {
     if ((Get-FileHash $current).Hash -ne 'f601c192a8097d21abaf09b0296212038c50701cc1b1731cd936b6576589d5a5') {
         throw 'Unexpected v0.2.0 checksum'
     }
-    foreach ($candidate in $current,$setup,$current) {
+    $previous=Join-Path $box 'v0.3.0.exe'
+    Invoke-WebRequest -Uri 'https://github.com/kimo10000/TeaTab/releases/download/v0.3.0/TeaTab-Setup.exe' -OutFile $previous -TimeoutSec 90 -MaximumRetryCount 2
+    if ((Get-FileHash $previous).Hash -ne '74155e29ae15e518d4a228f4951fc9eb2a62b5d3f951f9ee5c3d97ecd1820914') {
+        throw 'Unexpected v0.3.0 checksum'
+    }
+    foreach ($candidate in $current,$setup,$current,$previous,$setup,$previous) {
         Invoke-Setup $candidate ('/DIR="' + $folder + '"')
-        $expected=if ($candidate -eq $current) {'ae201777e0caac3b70885e3c760243948493dc6d780447788b2cfb3846337aae'} else {$hash}
+        $expected=if ($candidate -eq $current) {
+            'ae201777e0caac3b70885e3c760243948493dc6d780447788b2cfb3846337aae'
+        } elseif ($candidate -eq $previous) {
+            '71e6751f9e5fd6cf8b9dfa1d136d06606fa6b9a68c5642223166ee706925fe47'
+        } else {$hash}
         if ((Get-FileHash $app).Hash -ne $expected -or (Get-Content "$box/Test profile/keep.txt") -ne 'profile') {
             throw 'Version change replaced profile data or installed another build'
         }
@@ -97,5 +106,5 @@ if ($stable) {
     }
     Invoke-Setup "$folder/unins000.exe" ''
     if ((Test-Path $app) -or !(Test-Path "$box/Test profile/keep.txt")) {throw 'Upgrade removal lost profile data'}
-    Write-Host 'Pinned v0.2.0 download, unsigned update rejection, upgrade and return to stable verified'
+    Write-Host 'Pinned v0.2.0 and v0.3.0 downloads, unsigned update rejection, upgrades and rollbacks verified'
 }

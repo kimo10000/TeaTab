@@ -1,12 +1,15 @@
 # TeaTab goals
 
-## 2027-01-01 · Milestone 6
+## 2027-01-02 · Milestone 7
 
-- Keep installation to one EXE. Make the desktop shortcut optional, remember that choice and preserve profiles during upgrades and removal.
-- Keep manual release checks for every normal window. Signed installations can opt into daily checks and installation on clean exit. Restore the previous application if the replacement fails its runtime probe.
-- Exercise real Authenticode and installer checks on ephemeral Windows runners with a disposable identity. Production requires the publisher’s trusted certificate. Keep test signatures and private keys out of published artifacts.
-- Exercise upgrade compatibility with both published versions and compare the installed browsers with matched local workloads. Retain raw measurements, report missing cases and separate lazy tabs from loaded pages.
-- Publish the reviewed merge as v0.3.0 with one unsigned setup EXE. Keep automatic installation restricted to trusted signed builds.
+- Complete the native task manager in [section 7](SPEC.md). Use Shift+Esc or Tools for two-second process totals, protection, lifecycle and foreground interaction times. Opening the window must leave waiting pages untouched and private titles hidden.
+- Let users suspend, resume, protect, restore and unload individual tabs or unload eligible background tabs in sequence. Require the same checks as automatic unload. Preserve the live LRU policy.
+- Show an estimate only for a uniquely owned main renderer. Distinguish private working set, total working sets and committed memory. Measure the net private RAM change around a successful manual unload.
+- Release v0.4.0 through the reviewed merge. Keep v0.3.0 available and verify that upgrading and rolling back preserve the profile.
+
+## 2027-01-02 · Milestone 6 accepted
+
+[Pull request 6](https://github.com/kimo10000/TeaTab/pull/6) added update checks, optional desktop shortcuts and signed upgrade support. [v0.3.0](https://github.com/kimo10000/TeaTab/releases/tag/v0.3.0) remains unsigned with manual upgrades. The [comparison](https://github.com/kimo10000/TeaTab/actions/runs/53221135737) covered 98 local trials.
 
 ## 2027-01-01 · Milestone 5 accepted
 

@@ -330,6 +330,7 @@ impl App {
                     trace_state(0, "finished downloads cleared");
                 }
                 Tool::Memory => self.options()?,
+                Tool::TaskManager => self.open_monitor()?,
                 Tool::Grant(key, kind) => {
                     if self.page_origin().as_ref() == Some(&key) {
                         self.grants.toggle(key, kind);

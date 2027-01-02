@@ -1,8 +1,8 @@
 # Releasing one Windows installer
 
-## Public v0.3.0 build
+## Public v0.4.0 build
 
-The authorized Milestone 6 merge builds an unsigned `0.3.0` browser and installer. The release job checks both versions, verifies the tested setup hash, publishes one EXE and checks the tag, asset digest and anonymous download. All earlier releases remain available. This build can check for updates. It requires manual installation, including the first upgrade to a signed release.
+The authorized Milestone 7 merge builds an unsigned `0.4.0` browser and installer. The release job checks both versions, verifies the tested setup hash, publishes one EXE and checks the tag, asset digest and anonymous download. All earlier releases remain available. This build can check for updates. It requires manual installation, including the first upgrade to a signed release.
 
 The following procedure covers a future release with a trusted publisher certificate. The isolated signing tests never supply release artifacts.
 

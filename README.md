@@ -12,15 +12,34 @@ Run the downloaded EXE. This single installer adds TeaTab to the Start menu for 
 
 Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the browser profile and downloaded files on disk. The [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml) also produces a separate application binary for developers with WebView2 already installed.
 
-## Updates in v0.3.0
+## Updates in v0.4.0
 
 Setup can add a missing desktop shortcut. Reinstalls remember the selection. Clearing the option leaves an existing shortcut in place.
 
-Open **Alt+F → TeaTab updates → Check for updates** in a normal window. The dialog shows your version and the latest stable release. The public v0.3.0 build supports manual updates. Close TeaTab and run the latest installer from the release page. This also upgrades v0.1.0 and v0.2.0 while keeping your profile.
+Open **Alt+F → TeaTab updates → Check for updates** in a normal window. The dialog shows your version and the latest stable release. The public v0.4.0 build supports manual updates. Close TeaTab and run the latest installer from the release page. This also upgrades v0.1.0, v0.2.0 and v0.3.0 while keeping your profile.
 
 Signed installations can download a newer verified installer and apply it on exit. Choose **Automatically update on exit** to enable an immediate check and subsequent checks at startup, at most once every 24 hours. The option starts off. **Cancel pending update** drops the current download or staged installer. Clearing the automatic option also cancels its pending installation. Close every TeaTab window for installation to succeed. If the menu reports an incomplete update, check again or use the release page.
 
 Private windows never check for app updates. Filter subscriptions use a separate setting. See [update verification](SECURITY.md#app-updates) and [building a signed release](RELEASING.md).
+
+## Task manager
+
+Open **Task manager** with **Shift+Esc** or from the three-dot menu. It refreshes every two seconds while you browse. Select a row and press Enter or double-click it to go to that tab. Close the manager with Esc. A waiting tab loads only when selected. Private windows show generic tab labels.
+
+Select a background row to manage it without switching pages.
+
+| Control | What happens |
+|---|---|
+| Suspend / Resume | Pause a background page or wake it in place. |
+| Protect / Unprotect | Toggle protection for this tab. Protection wakes a suspended page. A separate site rule can still keep it awake. |
+| Unload / Restore | Check a page before releasing it. Restore switches to the tab, reloads its address and attempts to return to the saved scroll position. |
+| Unload eligible tabs / Stop | Check background tabs one at a time. Stop or close the manager to cancel pending work. Completed unloads remain restorable. |
+
+Manual actions skip the idle delay. The [unload safeguards and limitations](#managing-memory) still apply. A refused page that was warm resumes in the background. **Last input** shows approximate time since an observed foreground interaction or deliberate tab selection. **None** means no interaction was observed.
+
+**Total RAM** adds the working sets of TeaTab and its descendants. Shared pages can count more than once. **Private working set** shows private resident RAM. **Private commit** includes committed memory outside RAM. CPU needs two consecutive readings with the same process identities.
+
+**Renderer** shows an estimate (~) for a single main renderer. Shared processes and unknown readings have no byte estimate. **Est. RAM saved** shows how much private RAM the entire process tree used before and after the last successful manual unload or batch. Other activity can make usage rise. See [measurement notes](BENCHMARKS.md#task-manager-overhead).
 
 ## Everyday controls
 

@@ -8,6 +8,7 @@ param(
     [ValidateRange(3,120)][int]$Samples = 5,
     [ValidateRange(3,120)][int]$SettleSeconds = 10,
     [switch]$CaptureWindow,
+    [switch]$TaskManagerOnly,
     [switch]$ExerciseBudget,
     [switch]$PublicSites,
     [string]$StableTeaTab
@@ -354,6 +355,11 @@ function Save-Window($Process,[string]$Path) {
 . "$PSScriptRoot/Policy.ps1"
 . "$PSScriptRoot/Bookmarks.ps1"
 . "$PSScriptRoot/Everyday.ps1"
+if ($TaskManagerOnly) {
+    . "$PSScriptRoot/TaskManager.ps1"
+    Invoke-TaskManagerCheck
+    return
+}
 . "$PSScriptRoot/Filtering.ps1"
 $previousFilterCheck = $env:TEATAB_CHECK_FILTER
 try {
@@ -366,13 +372,15 @@ try {
 Invoke-RetentionCheck
 . "$PSScriptRoot/Lists.ps1"
 Invoke-ListCheck
-if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6','refs/heads/main') {
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6','refs/heads/milestone-7','refs/heads/main') {
     Invoke-LiveLists
 }
 . "$PSScriptRoot/ReleaseChecks.ps1"
-if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-6','refs/heads/main') {
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-6','refs/heads/milestone-7','refs/heads/main') {
     Invoke-ReleaseCheck
 }
+. "$PSScriptRoot/TaskManager.ps1"
+Invoke-TaskManagerCheck
 Invoke-EverydayCheck
 Invoke-BookmarkCheck
 Invoke-PolicyCheck
@@ -432,7 +440,7 @@ if ($PublicSites) {
     Invoke-PublicSites
 }
 
-if ($StableTeaTab -and $env:GITHUB_REF -in 'refs/heads/milestone-6','refs/heads/main') {
+if ($StableTeaTab -and $env:GITHUB_REF -in 'refs/heads/milestone-6','refs/heads/milestone-7','refs/heads/main') {
     . "$PSScriptRoot/Startup.ps1"
     Invoke-LaunchComparison
 }

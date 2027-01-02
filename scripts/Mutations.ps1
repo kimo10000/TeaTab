@@ -12,6 +12,12 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('metrics.rs','sample == reply','true','metrics::monitor_tests::changing_or_ambiguous_frame_owners_discard_the_entire_sample'),
+        @('metrics.rs','frames.len() != 1','false','metrics::monitor_tests::renderer_attribution_requires_one_unambiguous_owner'),
+        @('metrics.rs','baseline as i128 - value as i128','value as i128 - baseline as i128','metrics::monitor_tests::savings_preserve_growth_and_missing_samples'),
+        @('metrics.rs','now >= after','true','metrics::monitor_tests::savings_preserve_growth_and_missing_samples'),
+        @('metrics.rs','old.created != new.created','false','metrics::tests::cpu_rejects_partial_recycled_or_inconsistent_process_sets'),
+        @('metrics.rs','* f64::from(logical)','* 1.0','metrics::tests::cpu_follows_elapsed_time_and_processor_capacity'),
         @('updates.rs','c != 0x20','c != 0x09','updates::tests::inno_version_fields_use_fixed_width_space_padding'),
         @('updates.rs','if self.1.load(', 'if !self.1.load(', 'updates::tests::cancelling_an_active_transfer_rejects_the_next_chunk'),
         @('updates.rs','&& bytes == self.size', '&& bytes != self.size', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),
@@ -60,6 +66,11 @@ try {
         @('navigation.rs','url::Host::Domain(name) => name == "localhost"', 'url::Host::Domain(name) => name.starts_with("127.") || name == "localhost"', 'navigation::tests::loopback_defaults_never_apply_to_external_names')
     )
     if ($IsWindows) {
+        $mutations += ,@('app/management.rs','duration_since(start) <','duration_since(start) <=','app::management::tests::a_late_confirmation_or_a_crash_cannot_advance_a_command')
+        $mutations += ,@('app/management.rs','self.view == tab.view_id','true','app::management::tests::queued_work_cannot_follow_a_reused_slot_or_revisited_tab')
+        $mutations += ,@('app/management.rs','&& self.state == tab.state','&& true','app::management::tests::queued_work_cannot_follow_a_reused_slot_or_revisited_tab')
+        $mutations += ,@('app/management.rs','&& !self.back','&& true','app::management::tests::manual_unload_cannot_override_existing_vetoes')
+        $mutations += ,@('app/management.rs','now >= until','true','app::management::tests::manual_unload_cannot_override_existing_vetoes')
         $mutations += ,@('app.rs','self.session_url.take();','let _ = self.session_url.as_ref();','app::tests::same_address_needs_fresh_evidence_after_navigation')
         $mutations += ,@('app.rs','self.session_url = None;', 'let _ = self.session_url.as_ref();','app::tests::changing_source_drops_the_preceding_session_address')
         $mutations += ,@('memory.rs','pids.get(&parent)','pids.get(&root)','memory::tests::includes_host_and_deep_children_only_once')
