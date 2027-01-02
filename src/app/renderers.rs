@@ -66,6 +66,7 @@ fn process_list(infos: Collection, samples: &[Process]) -> Result<Vec<(Vec<u32>,
             info.ProcessId(&mut pid)?;
             let mut frames = Vec::new();
             let mut other_frames = false;
+            trace_state(0, "renderer found");
             let iter = detail.AssociatedFrameInfos()?.GetIterator()?;
             let mut more = BOOL::default();
             iter.HasCurrent(&mut more)?;
@@ -80,6 +81,7 @@ fn process_list(infos: Collection, samples: &[Process]) -> Result<Vec<(Vec<u32>,
                 } else {
                     other_frames = true;
                 }
+                trace_state(0, "renderer frame read");
                 iter.MoveNext(&mut more)?;
             }
             if frames.is_empty() {
@@ -117,6 +119,7 @@ impl Renderers {
             self.values.clear();
             trace_state(0, "renderer mapping deadline");
         }
+        trace_state(0, "renderer checking views");
         let Some(frames) = owners(tabs) else {
             trace_state(0, "renderer waiting for frame identities");
             self.invalidate();
@@ -140,6 +143,7 @@ impl Renderers {
                 Ok(())
             }));
         if unsafe { api.GetProcessExtendedInfos(&done) }.is_ok() {
+            trace_state(0, "renderer request submitted");
             self.pending = Some(ticket);
         } else {
             trace_state(0, "renderer mapping request refused");
@@ -155,6 +159,7 @@ impl Renderers {
         at: Instant,
         samples: &[Process],
     ) {
+        trace_state(0, "renderer reply received");
         if self.pending != Some(ticket) {
             return;
         }
@@ -167,12 +172,11 @@ impl Renderers {
             trace_state(0, "renderer mapping callback failed");
             return;
         };
+        trace_state(0, "renderer enumerating frames");
         let data = match process_list(infos, samples) {
             Ok(data) => data,
-            Err(e) => {
-                if std::env::var_os("TEATAB_DIAGNOSTICS").is_some() {
-                    eprintln!("Renderer enumeration unavailable {:?}", e.code());
-                }
+            Err(_) => {
+                trace_state(0, "renderer enumeration failed");
                 return;
             }
         };

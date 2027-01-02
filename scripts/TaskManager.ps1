@@ -44,12 +44,15 @@ function Invoke-TaskManagerCheck {
             Wait-Title $proc 3
             Wait-Condition {$driver.Trace.Contains('Tab 3 document ready')} 'active fixture'
             Select-Tool $driver 't'
+            if ($CaptureWindow -and !$proc.HasExited) {Save-Window $proc "$dir/TeaTab-manager-opening.png"}
             Wait-Condition {
-                [TaskManagerTest]::Read($window,207,0) -match '^1\tWaiting\tSite\t' -and
-                [TaskManagerTest]::Read($window,207,2) -match '^3\tActive\tSite\t[^\t]+\t[^\t]+\tFixture 3$' -and
-                [int][TaskManagerTest]::Read($window,203,-1) -gt 1 -and
-                [TaskManagerTest]::Read($window,204,-1) -match '%$'
-            } 'active and waiting rows with host protection' 20
+                if ($proc.HasExited) {throw "Unexpected manager exit $($proc.ExitCode)"}
+                [TaskManagerTest]::Find($window) -ne [IntPtr]::Zero
+            } 'modeless task manager on a live document' 5
+            Wait-Condition {[TaskManagerTest]::Read($window,207,0) -match '^1\tWaiting\tSite\t'} 'protected waiting row' 6
+            Wait-Condition {[TaskManagerTest]::Read($window,207,2) -match '^3\tActive\tSite\t[^\t]+\t[^\t]+\tFixture 3$'} 'active tab state, input, renderer and title' 6
+            Wait-Condition {[int][TaskManagerTest]::Read($window,203,-1) -gt 1} 'browser and renderer process counts' 10
+            Wait-Condition {[TaskManagerTest]::Read($window,204,-1) -match '%$'} 'CPU with an active renderer' 20
             # Check attribution separately so a runtime failure cannot hide
             # unrelated lifecycle results. No title or address is logged.
             try {
