@@ -19,7 +19,7 @@ function Invoke-Setup([string]$Exe, [string]$Options) {
 # Exercise a return to the published build on selected pushes. Verify both
 # hashes before use, then remove its installation before the clean setup test.
 $stable=''
-if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6','refs/heads/main') {
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6','refs/heads/milestone-7','refs/heads/main') {
     $release=Join-Path $box 'stable-setup.exe'
     $stable=Join-Path $box 'stable-browser.exe'
     $url='https://github.com/kimo10000/TeaTab/releases/download/v0.1.0/TeaTab-Setup.exe'

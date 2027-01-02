@@ -2,7 +2,7 @@ name: Windows compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [milestone-6]
+    branches: [milestone-6, milestone-7]
     paths:
       - '.github/workflows/compatibility.yml'
       - 'scripts/Compatibility.ps1'

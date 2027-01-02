@@ -1,12 +1,15 @@
 # TeaTab goals
 
-## 2027-01-01 · Milestone 6
+## 2027-01-02 · Milestone 7
 
-- Keep installation to one EXE. Make the desktop shortcut optional, remember that choice and preserve profiles during upgrades and removal.
-- Keep manual release checks for every normal window. Signed installations can opt into daily checks and installation on clean exit. Restore the previous application if the replacement fails its runtime probe.
-- Exercise real Authenticode and installer checks on ephemeral Windows runners with a disposable identity. Production requires the publisher’s trusted certificate. Keep test signatures and private keys out of published artifacts.
-- Exercise upgrade compatibility with both published versions and compare the installed browsers with matched local workloads. Retain raw measurements, report missing cases and separate lazy tabs from loaded pages.
-- Publish the reviewed merge as v0.3.0 with one unsigned setup EXE. Keep automatic installation restricted to trusted signed builds.
+- Build the native task manager described in section 7 of the [specification](SPEC.md). Reuse the existing two-second sampling interval and expose the difference between private working set and private commit.
+- Start with Shift+Esc and the tools menu, CPU across a stable process set, tab states, protection and switching by tab identity. Opening the monitor must never start a page. Keep private titles out of rows.
+- Remaining work includes safe suspend, unload, resume and protection controls, bulk actions and interaction timing. Gate per-tab estimates on reliable attribution. Keep the existing activity checks and LRU policy.
+- Work on milestone-7 only. Keep the public installer on v0.3.0 until separate release approval.
+
+## 2027-01-02 · Milestone 6 accepted
+
+[Pull request 6](https://github.com/kimo10000/TeaTab/pull/6) added update checks, optional desktop shortcuts and signed upgrade support. [v0.3.0](https://github.com/kimo10000/TeaTab/releases/tag/v0.3.0) remains unsigned with manual upgrades. The [comparison](https://github.com/kimo10000/TeaTab/actions/runs/53221135737) covered 98 local trials.
 
 ## 2027-01-01 · Milestone 5 accepted
 

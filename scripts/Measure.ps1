@@ -366,11 +366,11 @@ try {
 Invoke-RetentionCheck
 . "$PSScriptRoot/Lists.ps1"
 Invoke-ListCheck
-if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6','refs/heads/main') {
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-5','refs/heads/milestone-6','refs/heads/milestone-7','refs/heads/main') {
     Invoke-LiveLists
 }
 . "$PSScriptRoot/ReleaseChecks.ps1"
-if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-6','refs/heads/main') {
+if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-6','refs/heads/milestone-7','refs/heads/main') {
     Invoke-ReleaseCheck
 }
 Invoke-EverydayCheck
@@ -432,7 +432,7 @@ if ($PublicSites) {
     Invoke-PublicSites
 }
 
-if ($StableTeaTab -and $env:GITHUB_REF -in 'refs/heads/milestone-6','refs/heads/main') {
+if ($StableTeaTab -and $env:GITHUB_REF -in 'refs/heads/milestone-6','refs/heads/milestone-7','refs/heads/main') {
     . "$PSScriptRoot/Startup.ps1"
     Invoke-LaunchComparison
 }
