@@ -5,7 +5,7 @@
 - Complete the native task manager in [section 7](SPEC.md). Use Shift+Esc or Tools for two-second process totals, protection, lifecycle and foreground interaction times. Opening the window must leave waiting pages untouched and private titles hidden.
 - Let users suspend, resume, protect, restore and unload individual tabs or unload eligible background tabs in sequence. Require the same checks as automatic unload. Preserve the live LRU policy.
 - Show an estimate only for a uniquely owned main renderer. Distinguish private working set, total working sets and committed memory. Measure the net private RAM change around a successful manual unload.
-- Work on milestone-7 only. Keep the public installer on v0.3.0 until separate release approval.
+- Release v0.4.0 through the reviewed merge. Keep v0.3.0 available and verify that upgrading and rolling back preserve the profile.
 
 ## 2027-01-02 · Milestone 6 accepted
 

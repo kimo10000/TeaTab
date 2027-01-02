@@ -146,7 +146,7 @@ Manual checks cover real sites, revoking an exception, hostnames longer than 80 
 
 ## GitHub release
 
-The Milestone 6 merge published v0.3.0 after the Windows tests. Milestone 7 has no publishing job. Both browser and setup product versions must match the release. Verify the tag points to the merge and the uploaded asset digest matches the tested hash. The separate publishing job fetches the setup artifact from that run, verifies its hash, and checks that exactly one executable was uploaded. It then follows the public README download link without authentication and checks the downloaded bytes. An existing tag for another commit stops publication.
+Only the reviewed Milestone 7 pull request merged into main from the v0.3.0 base can publish v0.4.0 after the Windows tests pass. Both browser and setup product versions must match the release. Verify the tag points to the merge and the uploaded asset digest matches the tested hash. The separate publishing job fetches the setup artifact from that run, verifies its hash, and checks that exactly one executable was uploaded. It then follows the public README download link without authentication and checks the downloaded bytes. An existing tag for another commit stops publication.
 
 ## Milestone 5 trials and lists
 
@@ -186,7 +186,7 @@ Require a completed second test page and the redirect request before checking th
 
 ### Runner coverage
 
-The Windows job tests the normal installer and the real public GitHub metadata and asset endpoints. A pinned download test checks v0.2.0 against its release digest and confirms that automatic installation would reject it. The signed upgrade job exercises Windows trust and setup with two temporary test signers and a local release fixture. Neither the certificates nor the alternate transport reach the normal build. The compatibility job exercises a separate Windows Server image. Desktop Windows and hosted Windows Server test results must remain distinct.
+The Windows job tests the normal installer and the real public GitHub metadata and asset endpoints. The manual upgrade test verifies the published v0.2.0 and v0.3.0 installers and browser hashes, upgrades and returns to each version, and checks profile preservation. The updater must reject unsigned automatic installation. The signed upgrade job exercises Windows trust and setup with two temporary test signers and a local release fixture. Neither the certificates nor the alternate transport reach the normal build. The compatibility job exercises a separate Windows Server image. Desktop Windows and hosted Windows Server test results must remain distinct.
 
 ## Milestone 7 task manager
 

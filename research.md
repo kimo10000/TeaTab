@@ -2,6 +2,8 @@
 
 ## 2027-01-02 · Milestone 7
 
+- Publish the tested installer after merging. Without a publisher certificate, retain manual upgrades. Verify both directions against the published v0.3.0 binary.
+
 - The [five-browser comparison](https://github.com/kimo10000/TeaTab/actions/runs/53221135737) had stable CPU counters for only 143 of 200 intervals. Match PID and creation time across the entire tree. Withhold partial totals.
 - Reuse kernel and user times already read for the toolbar. Collect individual CPU samples only while the manager is open. WebView2 can share renderers across tabs, so display process-tree totals.
 - A modeless dialog posts tab identity and row revision to the owner. Reject stale commands so a Resume cannot become a Restore. Process bulk requests serially to allow cancellation.

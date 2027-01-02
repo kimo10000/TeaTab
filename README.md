@@ -12,19 +12,17 @@ Run the downloaded EXE. This single installer adds TeaTab to the Start menu for 
 
 Close TeaTab before reinstalling. Removing TeaTab in Windows Settings leaves the browser profile and downloaded files on disk. The [Windows workflow](https://github.com/kimo10000/TeaTab/actions/workflows/windows.yml) also produces a separate application binary for developers with WebView2 already installed.
 
-## Updates in v0.3.0
+## Updates in v0.4.0
 
 Setup can add a missing desktop shortcut. Reinstalls remember the selection. Clearing the option leaves an existing shortcut in place.
 
-Open **Alt+F → TeaTab updates → Check for updates** in a normal window. The dialog shows your version and the latest stable release. The public v0.3.0 build supports manual updates. Close TeaTab and run the latest installer from the release page. This also upgrades v0.1.0 and v0.2.0 while keeping your profile.
+Open **Alt+F → TeaTab updates → Check for updates** in a normal window. The dialog shows your version and the latest stable release. The public v0.4.0 build supports manual updates. Close TeaTab and run the latest installer from the release page. This also upgrades v0.1.0, v0.2.0 and v0.3.0 while keeping your profile.
 
 Signed installations can download a newer verified installer and apply it on exit. Choose **Automatically update on exit** to enable an immediate check and subsequent checks at startup, at most once every 24 hours. The option starts off. **Cancel pending update** drops the current download or staged installer. Clearing the automatic option also cancels its pending installation. Close every TeaTab window for installation to succeed. If the menu reports an incomplete update, check again or use the release page.
 
 Private windows never check for app updates. Filter subscriptions use a separate setting. See [update verification](SECURITY.md#app-updates) and [building a signed release](RELEASING.md).
 
-## Milestone 7 preview
-
-The `milestone-7` branch builds **0.4.0-dev**. The download at the top of this page remains v0.3.0.
+## Task manager
 
 Open **Task manager** with **Shift+Esc** or from the three-dot menu. It refreshes every two seconds while you browse. Select a row and press Enter or double-click it to go to that tab. Close the manager with Esc. A waiting tab loads only when selected. Private windows show generic tab labels.
 
