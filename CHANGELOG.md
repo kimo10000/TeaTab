@@ -1,5 +1,9 @@
 # TeaTab release history
 
+## Unreleased · Milestone 7
+
+- Open the native task manager with Shift+Esc. View private memory, CPU, process count and tab state while browsing. Switch to a tab by selecting its row. Private windows hide page titles.
+
 ## [v0.3.0](https://github.com/kimo10000/TeaTab/releases/tag/v0.3.0) · 2027-01-02
 
 - Check for new versions from the TeaTab updates menu. The public installer is unsigned. Close TeaTab and run the new installer manually to upgrade. Private windows skip update checks.

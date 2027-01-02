@@ -146,7 +146,7 @@ Manual checks cover real sites, revoking an exception, hostnames longer than 80 
 
 ## GitHub release
 
-Only the authorized Milestone 6 merge to main publishes v0.3.0 after the Windows tests. Both browser and setup product versions must match the release. Verify the tag points to the merge and the uploaded asset digest matches the tested hash. The separate publishing job fetches the setup artifact from that run, verifies its hash, and checks that exactly one executable was uploaded. It then follows the public README download link without authentication and checks the downloaded bytes. An existing tag for another commit stops publication.
+The Milestone 6 merge published v0.3.0 after the Windows tests. Milestone 7 has no publishing job. Both browser and setup product versions must match the release. Verify the tag points to the merge and the uploaded asset digest matches the tested hash. The separate publishing job fetches the setup artifact from that run, verifies its hash, and checks that exactly one executable was uploaded. It then follows the public README download link without authentication and checks the downloaded bytes. An existing tag for another commit stops publication.
 
 ## Milestone 5 trials and lists
 
@@ -178,7 +178,7 @@ For manual coverage, test signed-out news, shopping and video sites. Check essen
 | Fail the signed updater’s post-copy runtime probe. | Setup fails, restores the previous executable and allows it to launch again. |
 | Change between v0.2.0 and development in a Unicode path. | Existing bookmarks reopen and prior history survives each upgrade, downgrade and uninstall. |
 
-The public check and cross-version startup benchmark run on pushes to milestone-6 and main. The application has no test override for a different update server. Test desktop shortcuts only on a clean disposable desktop. Manual checks still include Windows 10, missing Evergreen, a real offline proxy and high-DPI setup screens.
+The public check and cross-version startup benchmark run on pushes to milestone-6, milestone-7 and main. The application has no test override for a different update server. Test desktop shortcuts only on a clean disposable desktop. Manual checks still include Windows 10, missing Evergreen, a real offline proxy and high-DPI setup screens.
 
 ### Release regression checks
 
@@ -187,3 +187,18 @@ Require a completed second test page and the redirect request before checking th
 ### Runner coverage
 
 The Windows job tests the normal installer and the real public GitHub metadata and asset endpoints. A pinned download test checks v0.2.0 against its release digest and confirms that automatic installation would reject it. The signed upgrade job exercises Windows trust and setup with two temporary test signers and a local release fixture. Neither the certificates nor the alternate transport reach the normal build. The compatibility job exercises a separate Windows Server image. Desktop Windows and hosted Windows Server test results must remain distinct.
+
+## Milestone 7 task manager
+
+The [Windows test](scripts/TaskManager.ps1) opens the installed app from disposable profiles. It uses the native menu and inspects only controls owned by the test browser. Unit tests cover shortcut modifiers, key repeat, bad samples, title sanitization and stale drafts.
+
+| User action | Expected result |
+|---|---|
+| Open Task manager on a new tab and wait for a second reading. | The browser still has one process. CPU becomes numeric and the two memory counters are separate. |
+| Close the dialog with an unfinished address. | The draft remains available if the original page stayed current. |
+| Inspect protected waiting tabs with an active page. | Rows show the correct protection and lifecycle. Background documents receive no requests. |
+| Select a waiting tab and choose Go to tab. | Exactly that tab loads. The previous page becomes warm. |
+| Open the manager in a private window, then exit the browser. | Private titles are masked and the temporary profile and dialog close with their owner. |
+| On a desktop, use Shift+Esc with the address or page focused. Press Esc, then try a double-click. | A single manager opens, Esc returns focus and double-click switches to the chosen live tab. |
+
+Review the actual screenshot and task-manager.csv alongside CPU interval coverage. The desktop keyboard and mouse checks supplement the scripted menu and command tests.

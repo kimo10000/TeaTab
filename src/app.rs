@@ -1,3 +1,4 @@
+mod monitor;
 mod tools;
 use crate::{
     bookmarks::{self, Bookmark},
@@ -50,6 +51,7 @@ pub enum Action {
     Submit,
     Queue,
     Options,
+    TaskManager,
     Tools,
     Private,
     History,
@@ -71,6 +73,7 @@ impl Action {
             Self::Protect
                 | Self::Queue
                 | Self::Options
+                | Self::TaskManager
                 | Self::ToggleBookmark
                 | Self::Bookmarks
                 | Self::Tools
@@ -103,6 +106,9 @@ pub enum Event {
     Move,
     Paint,
     Memory,
+    CloseMonitor,
+    MonitorDeactivated,
+    SwitchFromMonitor(u64),
     Quit,
     Blur,
 }
@@ -126,8 +132,13 @@ pub fn shortcut(key: u32) -> Option<Action> {
     let ctrl = down(VK_CONTROL);
     let alt = down(VK_MENU);
     let shift = down(VK_SHIFT);
+    key_action(ctrl, alt, shift, key)
+}
+
+fn key_action(ctrl: bool, alt: bool, shift: bool, key: u32) -> Option<Action> {
     use Action::*;
     match (ctrl, alt, key) {
+        (false, false, 27) if shift => Some(TaskManager),
         (true, false, 0x4e) if shift => Some(Private),
         (true, false, 0x48) if !shift => Some(History),
         (true, false, 0x4a) if !shift => Some(Downloads),
@@ -510,6 +521,7 @@ pub struct App {
     policy: Policy,
     custom: Policy,
     sites: Sites,
+    monitor: Option<monitor::Monitor>,
     pub resident: Option<usize>,
     next_ticket: u64,
     environment: Option<Environment>,
@@ -667,7 +679,7 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
         } else {
             prefs.policy(prefs.mode)
         };
-        let (reading, resident) = memory::reading();
+        let (reading, resident) = memory::reading(memory::measure(false).as_ref());
         policy.sample(resident, memory::physical());
         let install = if private {
             crate::installer::Install::default()
@@ -710,6 +722,7 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
             },
             prefs,
             sites,
+            monitor: None,
             resident,
             next_ticket: 1,
             environment: None,
@@ -772,6 +785,7 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
         let session_saved = result.is_ok() && app.save_session(true);
         app.transfers.clear();
         let _ = KillTimer(Some(hwnd), 1);
+        app.monitor = None;
         app.tabs.clear();
         app.environment = None;
         app.canvas = None;
@@ -794,6 +808,7 @@ impl App {
                     Event::Refresh(_)
                         | Event::Loaded(..)
                         | Event::Open(_)
+                        | Event::SwitchFromMonitor(_)
                         | Event::Action(_)
                         | Event::Click(..)
                 );
@@ -828,6 +843,9 @@ impl App {
                     0 => break,
                     _ => {}
                 }
+                if self.monitor.as_ref().is_some_and(|m| m.handles(&msg)) {
+                    continue;
+                }
                 if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
                     let key = msg.wParam.0 as u32;
                     let action = if msg.hwnd == self.edit {
@@ -841,7 +859,7 @@ impl App {
                                     Action::Submit
                                 })
                             }
-                            27 => Some(Action::Escape),
+                            27 => shortcut(key).or(Some(Action::Escape)),
                             65 if GetKeyState(VK_CONTROL.0 as i32) < 0 => Some(Action::SelectAll),
                             _ => shortcut(key),
                         }
@@ -1336,6 +1354,11 @@ impl App {
                     }
                 }
             }
+            TaskManager => {
+                if let Err(error) = self.open_monitor() {
+                    Self::report(self.hwnd, error);
+                }
+            }
             Options => {
                 if let Err(error) = self.options() {
                     Self::report(self.hwnd, error);
@@ -1684,7 +1707,9 @@ impl App {
                     }
                     page.show(self.layout.page(), index == self.active)?;
                     page.navigate(&t.url)?;
-                    if index == self.active && unsafe { GetFocus() } != self.edit {
+                    if index == self.active
+                        && unsafe { GetActiveWindow() == self.hwnd && GetFocus() != self.edit }
+                    {
                         page.focus();
                     }
                     Ok(page)
@@ -1810,6 +1835,19 @@ impl App {
                     }
                 }
             }
+            Event::CloseMonitor => self.cancel_monitor(),
+            Event::MonitorDeactivated => self.discard_monitor_draft(),
+            Event::SwitchFromMonitor(id) => {
+                if self.monitor.is_some()
+                    && let Some(index) = self.tabs.iter().position(|t| t.id == id)
+                {
+                    self.monitor = None;
+                    unsafe {
+                        let _ = SetForegroundWindow(self.hwnd);
+                    }
+                    self.user_select(index)?;
+                }
+            }
             Event::Memory => {
                 if !self.private {
                     self.report_update()?;
@@ -1820,7 +1858,8 @@ impl App {
                         enqueue(self.hwnd, Event::Environment(Ok(env)));
                     }
                 }
-                let (reading, resident) = memory::reading();
+                let sample = memory::measure(self.monitor.is_some());
+                let (reading, resident) = memory::reading(sample.as_ref());
                 let changed = (self.policy.target, self.policy.pressure);
                 self.resident = resident;
                 self.policy.sample(resident, memory::physical());
@@ -1829,6 +1868,7 @@ impl App {
                 }
                 self.unload_oldest();
                 self.suspend_oldest();
+                self.update_monitor(sample);
                 if self.reading != reading {
                     self.reading = reading;
                     self.dirty = true;
@@ -2022,11 +2062,23 @@ mod tests {
     }
 
     #[test]
+    fn only_shift_escape_opens_the_task_manager() {
+        assert_eq!(
+            key_action(false, false, true, 27),
+            Some(Action::TaskManager)
+        );
+        assert_eq!(key_action(false, false, false, 27), None);
+        assert_eq!(key_action(true, false, true, 27), None);
+        assert_eq!(key_action(false, true, true, 27), None);
+    }
+
+    #[test]
     fn holding_a_key_cannot_toggle_protection_or_queue_twice() {
         for action in [
             Action::Protect,
             Action::Queue,
             Action::Options,
+            Action::TaskManager,
             Action::Bookmarks,
             Action::ToggleBookmark,
         ] {

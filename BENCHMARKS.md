@@ -145,7 +145,7 @@ The first row was a fresh navigation and the others were reloads. Both subscript
 
 ## Milestone 6 startup comparison
 
-On milestone-6 and main pushes, the hosted runner compares the installed development build and the hash-checked v0.1.0 reference in four alternating rounds. Each pair starts from a new profile and then opens the same profile again after the previous process tree exits. The reference predates both filter subscriptions and update checks. These timings cannot isolate one feature. Operating system and engine caches remain warm.
+On milestone-6, milestone-7 and main pushes, the hosted runner compares the installed development build and the hash-checked v0.1.0 reference in four alternating rounds. Each pair starts from a new profile and then opens the same profile again after the previous process tree exits. The reference predates both filter subscriptions and update checks. These timings cannot isolate one feature. Operating system and engine caches remain warm.
 
 Window timing starts before the test driver launches the program and ends at the first visible main window with the expected new-tab title. The second timer starts at native address entry. It ends when the loopback page title and document completion have both arrived. Both waits poll at five-millisecond intervals, subject to Windows scheduling and driver overhead. Each page must reach the server exactly once and no app update check may start.
 
@@ -179,3 +179,7 @@ The [two-round comparison](https://github.com/kimo10000/TeaTab/actions/runs/5322
 | Firefox 162.0 | 481.1 | 520.8 | 537.1 | 559.4 |
 
 The separate 50 and 100 slot trials visited three pages each. Resuming after suspension averaged 27 ms and restoring after unloading averaged 108 ms. The one-page launch after reopening an empty TeaTab window took 7.10 s and 1.61 s. Both results are included. The [installed startup test](https://github.com/kimo10000/TeaTab/actions/runs/53221135618) warmed the engine first and timed navigation separately. Two rounds on small local pages cannot establish typical website performance.
+
+## Task manager overhead
+
+The Milestone 7 installer test records three whole-tree private working set samples at least 1.1 seconds apart in each phase of a single blank window. It checks the closed baseline, visible manager and closed manager in that order. The window must remain a single process throughout. Average PrivateWSBytes per phase and divide by 1,048,576 for MiB. The samples include menus, native controls, allocator and OS cache effects. This short test cannot establish a leak or typical overhead for a browsing session.

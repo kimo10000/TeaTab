@@ -1,6 +1,6 @@
 //! Track descendants by process ID and creation time. Keep the verified handles
 //! open until the measurement finishes so a recycled PID cannot replace them.
-use crate::budget::Physical;
+use crate::{budget::Physical, metrics::Process};
 use std::{collections::HashMap, mem::size_of};
 use windows::Win32::{
     Foundation::{CloseHandle, ERROR_NO_MORE_FILES, FILETIME, HANDLE},
@@ -57,7 +57,12 @@ fn ticks(t: FILETIME) -> u64 {
     (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
 }
 
-fn inspect(id: u32) -> Option<(u64, Owned)> {
+struct Inspected {
+    handle: Owned,
+    ticks: u64,
+}
+
+fn inspect(id: u32) -> Option<(u64, Inspected)> {
     unsafe {
         let handle = Owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?);
         let mut created = FILETIME::default();
@@ -65,11 +70,17 @@ fn inspect(id: u32) -> Option<(u64, Owned)> {
         let mut kernel = FILETIME::default();
         let mut user = FILETIME::default();
         GetProcessTimes(handle.0, &mut created, &mut exit, &mut kernel, &mut user).ok()?;
-        Some((ticks(created), handle))
+        Some((
+            ticks(created),
+            Inspected {
+                handle,
+                ticks: ticks(kernel).checked_add(ticks(user))?,
+            },
+        ))
     }
 }
 
-fn tree() -> Option<HashMap<u32, (u64, Owned)>> {
+fn tree() -> Option<HashMap<u32, (u64, Inspected)>> {
     unsafe {
         let snapshot_time = ticks(GetSystemTimePreciseAsFileTime());
         let snapshot = Owned(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?);
@@ -92,9 +103,29 @@ fn tree() -> Option<HashMap<u32, (u64, Owned)>> {
     }
 }
 
-fn measure() -> Option<(usize, bool)> {
-    let (mut resident, mut commit, mut modern) = (0, 0, true);
-    for (_, handle) in tree()?.into_values() {
+pub struct Snapshot {
+    pub at: std::time::Instant,
+    pub resident: Option<usize>,
+    pub commit: usize,
+    pub count: usize,
+    pub processes: Vec<Process>,
+}
+
+pub fn measure(track_cpu: bool) -> Option<Snapshot> {
+    let (mut resident, mut commit, mut modern) = (0_usize, 0_usize, true);
+    let tree = tree()?;
+    let at = std::time::Instant::now();
+    let count = tree.len();
+    let mut processes = Vec::new();
+    for (pid, (created, process)) in tree {
+        let handle = process.handle;
+        if track_cpu {
+            processes.push(Process {
+                pid,
+                created,
+                ticks: process.ticks,
+            });
+        }
         unsafe {
             let mut info = PROCESS_MEMORY_COUNTERS_EX2::default();
             let ptr = std::ptr::from_mut(&mut info).cast();
@@ -109,14 +140,17 @@ fn measure() -> Option<(usize, bool)> {
                 modern = false;
             }
             modern &= info.cb >= size;
-            resident += info.PrivateWorkingSetSize;
-            commit += info.PrivateUsage;
+            resident = resident.checked_add(info.PrivateWorkingSetSize)?;
+            commit = commit.checked_add(info.PrivateUsage)?;
         }
     }
-    Some(if modern && resident > 0 {
-        (resident, true)
-    } else {
-        (commit, false)
+    processes.sort_unstable_by_key(|p| p.pid);
+    Some(Snapshot {
+        at,
+        resident: (modern && resident > 0).then_some(resident),
+        commit,
+        count,
+        processes,
     })
 }
 
@@ -132,12 +166,12 @@ pub fn physical() -> Option<Physical> {
     })
 }
 
-pub fn reading() -> (String, Option<usize>) {
-    match measure() {
-        Some((bytes, resident)) => {
-            let kind = if resident { "RAM" } else { "commit" };
+pub fn reading(sample: Option<&Snapshot>) -> (String, Option<usize>) {
+    match sample {
+        Some(s) => {
+            let (bytes, kind) = s.resident.map_or((s.commit, "commit"), |n| (n, "RAM"));
             let label = format!("{:.0} MiB {kind}", bytes as f64 / 1048576.0);
-            (label, resident.then_some(bytes))
+            (label, s.resident)
         }
         None => ("RAM unavailable".to_string(), None),
     }
@@ -181,7 +215,25 @@ mod tests {
 
     #[test]
     fn current_tree_reports_memory() {
-        let (bytes, _) = measure().expect("accessible process tree");
-        assert!(bytes > 0);
+        let sample = measure(true).expect("accessible process tree");
+        assert!(sample.commit > 0);
+        assert_eq!(sample.processes.len(), sample.count);
+        assert!(sample.processes.iter().any(|p| p.pid == std::process::id()));
+        assert!(measure(false).unwrap().processes.is_empty());
+    }
+
+    #[test]
+    fn commit_fallback_never_drives_the_resident_budget() {
+        let mut s = Snapshot {
+            at: std::time::Instant::now(),
+            resident: None,
+            commit: 4 << 20,
+            count: 1,
+            processes: vec![],
+        };
+        assert_eq!(reading(None), ("RAM unavailable".into(), None));
+        assert_eq!(reading(Some(&s)), ("4 MiB commit".into(), None));
+        s.resident = Some(2 << 20);
+        assert_eq!(reading(Some(&s)), ("2 MiB RAM".into(), Some(2 << 20)));
     }
 }

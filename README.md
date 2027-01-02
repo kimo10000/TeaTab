@@ -22,6 +22,14 @@ Signed installations can download a newer verified installer and apply it on exi
 
 Private windows never check for app updates. Filter subscriptions use a separate setting. See [update verification](SECURITY.md#app-updates) and [building a signed release](RELEASING.md).
 
+## Milestone 7 preview
+
+The `milestone-7` branch builds **0.4.0-dev**. The download at the top of this page remains v0.3.0.
+
+Open **Task manager** with **Shift+Esc** or from the three-dot menu. It refreshes every two seconds while you browse. Select a row and press Enter or double-click it to go to that tab. Close the manager with Esc. A waiting tab loads only when selected. Private windows show generic tab labels.
+
+The totals cover this process and its descendants. Tabs can share processes. Private working set measures resident memory. Private commit measures committed memory. CPU uses two consecutive samples and all logical processors. A process joining or leaving the tree makes that interval unavailable. See [measurement notes](BENCHMARKS.md).
+
 ## Everyday controls
 
 | Task | Shortcut |

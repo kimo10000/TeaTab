@@ -33,3 +33,7 @@ Only [fixed HTTPS endpoints](src/https.rs) are available to the list and release
 [Install.ps1](scripts/Install.ps1) checks the release executable for companion runtime dependencies, verifies Microsoft's bootstrapper and builds one [per-user setup EXE](scripts/setup/TeaTab.iss). On hosted Windows runners, [the installer test](scripts/TestInstall.ps1) launches the installed copy with disposable data. The [action map](TESTING.md) and [benchmark protocol](BENCHMARKS.md) describe acceptance criteria and measurement limits.
 
 [Signed upgrade tests](scripts/TestSignedUpdate.ps1) use a separate checkout and temporary certificates on a disposable Windows runner. Only the old test client has a substituted metadata and file transport. The replacement comes from the regular source. No signing key, test certificate or updater override is bundled in development downloads.
+
+## Native task manager
+
+[The modeless window](src/app/monitor.rs) consumes the same two-second [snapshot](src/memory.rs) as the toolbar. It requests one initial sample on opening. Only an open manager retains CPU counters. [CPU aggregation](src/metrics.rs) checks every PID and creation time. Missing samples break the interval. A tab selection posts its stable identity to the host queue and uses normal activation. Closing the dialog releases its state. Private titles and addresses never enter the row labels.

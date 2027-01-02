@@ -373,6 +373,8 @@ if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/miles
 if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -in 'refs/heads/milestone-6','refs/heads/milestone-7','refs/heads/main') {
     Invoke-ReleaseCheck
 }
+. "$PSScriptRoot/TaskManager.ps1"
+Invoke-TaskManagerCheck
 Invoke-EverydayCheck
 Invoke-BookmarkCheck
 Invoke-PolicyCheck

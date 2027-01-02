@@ -12,6 +12,8 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('metrics.rs','old.created != new.created','false','metrics::tests::cpu_rejects_partial_recycled_or_inconsistent_process_sets'),
+        @('metrics.rs','* f64::from(logical)','* 1.0','metrics::tests::cpu_follows_elapsed_time_and_processor_capacity'),
         @('updates.rs','c != 0x20','c != 0x09','updates::tests::inno_version_fields_use_fixed_width_space_padding'),
         @('updates.rs','if self.1.load(', 'if !self.1.load(', 'updates::tests::cancelling_an_active_transfer_rejects_the_next_chunk'),
         @('updates.rs','&& bytes == self.size', '&& bytes != self.size', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),

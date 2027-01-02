@@ -178,6 +178,12 @@ public sealed class TeaFixture : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW", ExactSpelling = true)]
     static extern IntPtr ReadEdit(IntPtr h, uint msg, int w, StringBuilder value);
 
+    public static void DraftAddress(IntPtr h, string text) {
+        var edit = FindWindowExW(h, IntPtr.Zero, "Edit", null);
+        if (edit == IntPtr.Zero || SendMessageW(edit, 0x000c, 0, text)==IntPtr.Zero)
+            throw new Exception("Could not enter an address draft");
+    }
+
     public static string Address(IntPtr h) {
         var edit = FindWindowExW(h, IntPtr.Zero, "Edit", null);
         var buffer = new StringBuilder(4096);

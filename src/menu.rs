@@ -410,6 +410,7 @@ pub enum Tool {
     Downloads,
     Bookmarks,
     Memory,
+    TaskManager,
     Settings,
     ToggleHistory,
     RestoreSetting,
@@ -597,6 +598,12 @@ pub fn tools(app: &App) -> Result<Option<Tool>> {
         false,
     )?;
     root.submenu("Site &access", grants)?;
+    root.action(
+        &mut items,
+        "&Task manager\tShift+Esc",
+        Tool::TaskManager,
+        false,
+    )?;
     root.action(
         &mut items,
         "&Memory and performance\tCtrl+Shift+M",
