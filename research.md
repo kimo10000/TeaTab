@@ -1,5 +1,13 @@
 # TeaTab research and decisions
 
+## 2027-01-02 · Milestone 6
+
+- Without a publisher certificate, release v0.3.0 unsigned. Verify the tag, asset digest and public download.
+
+- [GitHub release assets](https://docs.github.com/en/rest/releases/assets) include a digest. It detects a mismatched file. Require [Windows trust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust) and the running app’s exact signing certificate for publisher continuity.
+- Sign the app, [setup and uninstaller](https://jrsoftware.org/ishelp/topic_setup_signtool.htm) together. A changed certificate needs a manual upgrade. Preserve existing desktop shortcuts.
+- Compare fresh and reopened profiles. A fresh directory still shares operating system caches.
+
 ## 2027-01-01 · Milestone 5
 
 - Publish v0.2.0 as a separate release. Preserve v0.1.0 for rollback and verify both installer hashes during compatibility tests.
@@ -9,8 +17,8 @@
 
 ## 2027-01-01 · Milestone 4
 
-- Match the first public tag to Cargo version 0.1.0. Only the authorized main merge can publish the tested setup EXE. Verify the anonymous download against the installer digest.
-- Share a lazy [adblock-rust](https://crates.io/crates/adblock/0.14.0) engine across the window's controllers. Compile bundled network rules only on eligible traffic. Drop the engine when disabled. This avoids subscriptions and background work in the first build.
+- Verify every public download against the tested installer digest.
+- Share a lazy [adblock-rust](https://crates.io/crates/adblock/0.14.0) engine across controllers. Drop it when disabled.
 - Observe the original request for unloading first, then evaluate filters within the same [WebResourceRequested](https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/webresourcerequested) handler. Check source kind, method and top-level address before issuing a local response. Preserve unload vetoes, SmartScreen and the host boundary.
 - Measure two matched pairs in opposite order with the same installed executable. Both modes retain request hooks. See [benchmarks](BENCHMARKS.md) for scope.
 
@@ -23,7 +31,6 @@
 
 ## Milestones 1 and 2
 
-- Compare [complete process trees](BENCHMARKS.md) and visible viewports, checking PID reuse. Differentiate private resident memory from commit and lazy tabs from loaded pages.
-- Track navigation IDs and committed addresses separately. Keep drafts through navigation failures. Defer background startup requests until selection.
-- [Suspension](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_3) requires a hidden view. Confirm it, expire old requests and check activity and identity before [closing](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller#close). The two-second tick considers one LRU candidate. Use a 60-second retry, 10% hysteresis and two minutes of protection after restoration.
-- [Shadow-aware DOM search](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/third_party/blink/renderer/core/inspector/inspector_dom_agent.cc) and isolated evaluation check controls, interaction and storage. Keep only the URL, title and scroll coordinates for unloading. Avoid replaying POST or scripts. Round [automatic targets](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex) to 64 MiB.
+- Compare [whole process trees](BENCHMARKS.md) and visible viewports. Check PID reuse and separate commit, resident memory and lazy tabs.
+- Track navigation IDs and committed addresses independently. Preserve drafts and defer background startup URLs.
+- Confirm [suspension](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_3) before closing. Check identity, interaction, controls including shadow DOM and storage. Retain title, URL and scroll coordinates. Never replay POST. Use one candidate per tick, a 60-second retry, 10% hysteresis and two minutes of post-restore protection.

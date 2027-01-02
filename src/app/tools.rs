@@ -134,27 +134,29 @@ impl App {
             self.notify("TeaTab could not update history. The existing file has been preserved.");
         }
     }
-    pub(super) fn save_session(&mut self, clean: bool) {
+    pub(super) fn save_session(&mut self, clean: bool) -> bool {
         if !self.prefs.restore || self.private {
-            return;
+            return true;
         }
         let Some(j) = self.journal.as_mut() else {
-            return;
+            return false;
         };
         if j.pending.is_some() {
-            return;
+            return true;
         }
         let snapshot = Snapshot::capture(
             self.tabs.iter().map(|tab| tab.session_url.as_deref()),
             self.active,
             clean,
         );
-        if j.checkpoint(snapshot).is_err() && !self.session_warning {
+        let saved = j.checkpoint(snapshot).is_ok();
+        if !saved && !self.session_warning {
             self.session_warning = true;
             self.notify(
                 "The session could not be saved. The previous snapshot has been preserved.",
             );
         }
+        saved
     }
     pub(super) fn restore_tabs(&mut self) -> Result<()> {
         let Some(j) = &mut self.journal else {
@@ -211,6 +213,80 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn check_update(&mut self, automatic: bool) {
+        if !self.install.busy()
+            && !self.install.staged()
+            && self
+                .updates
+                .begin(self.private, crate::https::latest_release)
+        {
+            self.install.automatic_check = automatic;
+            trace_state(0, "update check started");
+        }
+    }
+
+    fn offer_install(&mut self, offer: crate::updates::Offer, automatic: bool) {
+        if !self.install.available || !offer.installable() {
+            return;
+        }
+        if automatic {
+            if !self.install.policy.automatic { return; }
+        } else if !self.confirm(&format!(
+            "Installed   {}\nLatest stable   {}\n\nDownload this update and install it when you close TeaTab? You can cancel in TeaTab updates before closing.",
+            crate::updates::INSTALLED,offer.version)) {return;}
+        self.install.start(offer, automatic, &self.dir);
+        trace_state(0, "update download started");
+    }
+
+    pub(super) fn report_update(&mut self) -> Result<()> {
+        if self.install.poll() {
+            if self.install.failed {
+                trace_state(0, "update verification failed");
+                if !self.install.automatic_check {
+                    self.notify("TeaTab could not download or verify the signed update. Your installation is unchanged.");
+                }
+            } else {
+                trace_state(0, "update ready");
+            }
+        }
+        if !self.updates.poll() {
+            return Ok(());
+        }
+        let automatic = self.install.automatic_check;
+        let Some(offer) = self.updates.latest else {
+            trace_state(0, "update check failed");
+            if automatic {
+                return Ok(());
+            }
+            unsafe {
+                MessageBoxW(
+                    Some(self.hwnd),
+                    w!("TeaTab could not verify the latest release on GitHub. Try again later."),
+                    w!("TeaTab updates"),
+                    MB_ICONWARNING,
+                );
+            }
+            return Ok(());
+        };
+        trace_state(0, "update check complete");
+        if automatic || (self.install.available && offer.installable()) {
+            self.offer_install(offer, automatic);
+            return Ok(());
+        }
+        let version = offer.version;
+        let open = unsafe {
+            MessageBoxW(
+                Some(self.hwnd),
+                &HSTRING::from(version.message()),
+                w!("TeaTab updates"),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION,
+            ) == IDYES
+        };
+        if open {
+            self.new_tab(Some(version.page()))?;
+        }
+        Ok(())
+    }
     pub(super) fn tools(&mut self, cmd: Action) -> Result<()> {
         let mut choice = match cmd {
             Action::Private => Some(Tool::Private),
@@ -265,6 +341,31 @@ impl App {
                     trace_state(0, "permissions reset");
                 }
                 _ if self.private => return Ok(()),
+                Tool::CheckUpdates => self.check_update(false),
+                Tool::AutoInstall => {
+                    if self.install.policy.automatic || self.confirm("Check GitHub at startup up to once a day and install verified updates when TeaTab closes? A check will run now.") {
+                        if self.install.toggle(&self.dir).is_err() {
+                            self.notify("Could not change the update setting. Another window may have changed it.");
+                        } else if self.install.policy.automatic {
+                            self.check_update(true);
+                        }
+                    }
+                }
+                Tool::InstallUpdate => {
+                    if let Some(offer)=self.updates.latest {
+                        self.install.automatic_check=false;
+                        self.offer_install(offer,false);
+                    }
+                }
+                Tool::CancelUpdate => {
+                    self.install.cancel();
+                    trace_state(0,"update cancelled");
+                }
+                Tool::ReleasePage => {
+                    if let Some(v) = self.updates.latest {
+                        self.new_tab(Some(v.version.page()))?;
+                    }
+                }
                 Tool::Subscription(source) => {
                     let edit = if self.lists.status.has(source) {
                         crate::lists::Edit::Remove(source)

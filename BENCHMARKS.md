@@ -142,3 +142,40 @@ The [Windows run for 798dc62](https://github.com/kimo10000/TeaTab/actions/runs/5
 | EasyList and EasyPrivacy | 72.50 | 16.82 | 18.2 |
 
 The first row was a fresh navigation and the others were reloads. Both subscriptions coincided with a 10.23 MiB larger process tree in this run. The load times cannot isolate the effect of filtering. In the two scripted switch sequences each method won once, with one hit versus zero in each case. Live eviction retains LRU.
+
+## Milestone 6 startup comparison
+
+On milestone-6 and main pushes, the hosted runner compares the installed development build and the hash-checked v0.1.0 reference in four alternating rounds. Each pair starts from a new profile and then opens the same profile again after the previous process tree exits. The reference predates both filter subscriptions and update checks. These timings cannot isolate one feature. Operating system and engine caches remain warm.
+
+Window timing starts before the test driver launches the program and ends at the first visible main window with the expected new-tab title. The second timer starts at native address entry. It ends when the loopback page title and document completion have both arrived. Both waits poll at five-millisecond intervals, subject to Windows scheduling and driver overhead. Each page must reach the server exactly once and no app update check may start.
+
+`startup.csv` contains all sixteen observations. `startup.json` and `startup.md` contain four means per metric, in milliseconds. Results require four distinct rounds for each build and profile state. Use `environment.json` for the machine, browser engine and development binary hash.
+
+## Cross-browser comparison
+
+Run on a clean Windows desktop with the browsers installed. The default suite checks the available browsers. The full hosted job also installs a verified Brave build and requires all five browsers.
+
+```powershell
+pwsh -File .\scripts\CompareBrowsers.ps1 -SelfTest
+pwsh -File .\scripts\CompareBrowsers.ps1 -Full -RequireAll -Rounds 2 -IdleSeconds 30
+```
+
+The suite alternates browser order across rounds. Each loaded case has a disposable profile. The reopened one-page case reuses the empty-window profile after a clean exit. Disposable peer preferences select a fresh tab on startup. The harness removes only the empty Chromium session records before the reopened trial and retains the warmed profile and caches. The machine’s OS cache remains warm. The disposable Brave and Firefox profiles turn off multi-tab close prompts so an unattended run can exit cleanly. Empty means the native TeaTab shell or a blank peer tab. The server counts actual page completions for 1, 5, 10 and 20 pages. Extra local workloads exercise continuous JavaScript, muted canvas video frames and idle memory. The video workload measures presentation without file decoding or network traffic. An extended idle run can use `-IdleSeconds 1800`.
+
+TeaTab-only cases measure tab switching, ten open and close cycles, profile restoration and a deliberately low 1 MiB memory target. The 50 and 100 slot cases visit three pages and verify suspension or unloading and return. The other slots stay lazy. Never compare these rows with 50 or 100 fully loaded pages.
+
+Each timestamped directory under `measurements/comparison` contains the OS and browser versions, raw process samples, intervals, trials and summaries in JSON and Markdown. CPU requires a consistent process set and creation times over the interval. The GPU column reports the busiest available engine. Missing counters remain empty. Window timing includes launcher and polling overhead. The comparison omits partial rounds. A web service, authentication flow or physical GPU may behave differently from these local fixtures.
+
+### Milestone 6 measurements before packaging
+
+The [two-round comparison](https://github.com/kimo10000/TeaTab/actions/runs/53221135737) at ebc4733 completed 98 trials on a Windows Server 2025 runner with four logical processors. The table shows mean private working set in MiB for each process tree. All local pages finished loading.
+
+| Browser | 1 page | 5 pages | 10 pages | 20 pages |
+|---|---:|---:|---:|---:|
+| TeaTab 0.3.0-dev | 61.4 | 115.8 | 182.9 | 316.5 |
+| Brave 159.1.101.68 | 92.1 | 140.1 | 195.8 | 311.9 |
+| Chrome 159.0.8154.59 | 155.3 | 200.6 | 260.9 | 364.5 |
+| Edge 159.0.4402.55 | 180.3 | 228.8 | 288.4 | 422.8 |
+| Firefox 162.0 | 481.1 | 520.8 | 537.1 | 559.4 |
+
+The separate 50 and 100 slot trials visited three pages each. Resuming after suspension averaged 27 ms and restoring after unloading averaged 108 ms. The one-page launch after reopening an empty TeaTab window took 7.10 s and 1.61 s. Both results are included. The [installed startup test](https://github.com/kimo10000/TeaTab/actions/runs/53221135618) warmed the engine first and timed navigation separately. Two rounds on small local pages cannot establish typical website performance.

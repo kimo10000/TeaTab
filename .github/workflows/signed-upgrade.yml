@@ -1,0 +1,34 @@
+name: Signed upgrade
+on:
+  workflow_dispatch:
+  push:
+    branches: [milestone-6]
+    paths:
+      - '.github/workflows/signed-upgrade.yml'
+      - 'scripts/Install.ps1'
+      - 'scripts/setup/TeaTab.iss'
+      - 'scripts/Signing.ps1'
+      - 'scripts/TestSignedUpdate.ps1'
+      - 'Cargo.toml'
+      - 'src/installer.rs'
+      - 'src/updates.rs'
+      - 'src/app/tools.rs'
+      - 'src/https.rs'
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: signed-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  upgrade:
+    runs-on: windows-2025
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # Separate runner. No private credentials, shared caches or artifact exports.
+      - name: Test Windows trust, native consent, rollback and installation
+        run: ./scripts/TestSignedUpdate.ps1

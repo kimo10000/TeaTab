@@ -12,7 +12,18 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $part) -Destination $work -Recurse
     }
     $mutations = @(
+        @('updates.rs','c != 0x20','c != 0x09','updates::tests::inno_version_fields_use_fixed_width_space_padding'),
+        @('updates.rs','if self.1.load(', 'if !self.1.load(', 'updates::tests::cancelling_an_active_transfer_rejects_the_next_chunk'),
+        @('updates.rs','&& bytes == self.size', '&& bytes != self.size', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),
+        @('updates.rs','Some(sha256) == self.digest', 'Some(sha256) != self.digest', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),
+        @('updates.rs','self.version.newer() &&', 'true &&', 'updates::tests::a_download_requires_a_newer_release_and_the_exact_size_and_digest'),
+        @('updates.rs','self.automatic &&', 'true &&', 'updates::tests::scheduling_requires_consent_and_rejects_stale_writes'),
+        @('updates.rs','path.starts_with(', 'path.contains(', 'updates::tests::redirects_have_one_exact_origin_and_asset_path'),
         @('private_dir.rs','.chain([500; 14])', '.chain([500; 0])', 'private_dir::tests::a_delayed_runtime_release_is_retried_without_delaying_normal_exits'),
+        @('updates.rs','private || self.busy()', 'self.busy()', 'updates::tests::manual_checks_are_single_flight_and_handle_failed_retries'),
+        @('updates.rs','match self.cmp(&local)', 'match local.cmp(&self)', 'updates::tests::use_numeric_order_and_never_offer_a_downgrade'),
+        @('updates.rs','|| r.prerelease', '|| false', 'updates::tests::reject_ambiguous_foreign_or_incomplete_releases'),
+        @('updates.rs','asset.browser_download_url !=', 'asset.browser_download_url ==', 'updates::tests::use_numeric_order_and_never_offer_a_downgrade'),
         @('profile.rs','config.auto_update = options.auto_update;', 'config.auto_update = false;', 'profile::tests::list_options_preserve_the_stable_filter_profile_in_both_directions'),
         @('lists.rs','if !load(dir).is_err_and','if load(dir).is_err_and','lists::tests::recovery_preserves_bad_data_and_refuses_to_move_working_lists'),
         @('blocking.rs','inputs.into_iter().rev().filter','inputs.into_iter().filter','blocking::tests::imported_selectors_survive_large_generic_subscriptions'),

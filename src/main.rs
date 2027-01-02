@@ -6,6 +6,10 @@ mod blocking;
 mod bookmarks;
 #[cfg(any(windows, test))]
 mod budget;
+#[cfg(windows)]
+mod https;
+#[cfg(windows)]
+mod installer;
 #[cfg(any(windows, test))]
 mod lifecycle;
 #[cfg(any(windows, test))]
@@ -22,6 +26,8 @@ mod profile;
 mod retention;
 #[cfg(any(windows, test))]
 mod sites;
+#[cfg(any(windows, test))]
+mod updates;
 
 #[cfg(not(windows))]
 fn main() {

@@ -1,0 +1,53 @@
+name: Browser comparisons
+on:
+  workflow_dispatch:
+  push:
+    branches: [milestone-6]
+    paths:
+      - '.github/workflows/comparison.yml'
+      - 'scripts/Compare*'
+      - 'scripts/ProcessTree.ps1'
+      - 'scripts/Fixture.cs'
+      - 'src/app.rs'
+      - 'src/engine.rs'
+      - 'src/lifecycle.rs'
+permissions:
+  contents: read
+concurrency:
+  group: comparisons-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  comparison:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify local workloads and counter aggregation
+        run: ./scripts/CompareBrowsers.ps1 -SelfTest
+      - name: Install a verified Brave release on this disposable runner
+        shell: pwsh
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'BraveBrowserStandaloneSilentSetup.exe'
+          $url = 'https://github.com/brave/brave-browser/releases/latest/download/BraveBrowserStandaloneSilentSetup.exe'
+          Invoke-WebRequest -Uri $url -OutFile $file -MaximumRetryCount 2 -ConnectionTimeoutSeconds 30
+          $sig = Get-AuthenticodeSignature -LiteralPath $file
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -notin 'Brave Software, Inc.', 'Brave Software, Inc') {
+            throw 'Unexpected Brave signature'
+          }
+          $setup = Start-Process $file -Wait -PassThru
+          if ($setup.ExitCode) {throw "Brave setup failed ($($setup.ExitCode))"}
+      - name: Build the static release for comparison
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --locked --release
+      - name: Run the full comparison in alternating order
+        run: ./scripts/CompareBrowsers.ps1 -RequireAll -Full -Rounds 2 -IdleSeconds 30
+      - name: Save raw counters and reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: TeaTab-comparison
+          path: measurements/comparison/
+          if-no-files-found: warn

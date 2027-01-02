@@ -1,0 +1,50 @@
+name: Windows compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [milestone-6]
+    paths:
+      - '.github/workflows/compatibility.yml'
+      - 'scripts/Compatibility.ps1'
+      - 'scripts/Install.ps1'
+      - 'scripts/setup/TeaTab.iss'
+      - 'src/bookmarks.rs'
+      - 'src/profile.rs'
+      - 'Cargo.toml'
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: compatibility-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  upgrade-2022:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build on the older server image
+        run: cargo build --release --locked
+      - name: Package the build and test four changes of version
+        run: |
+          ./scripts/Install.ps1
+          ./scripts/Compatibility.ps1
+      - name: Compare binary sizes for the release profile and an alternative
+        shell: pwsh
+        run: |
+          $standard = (Get-Item target/release/TeaTab.exe).Length
+          $env:CARGO_PROFILE_RELEASE_LTO = 'thin'
+          $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
+          $env:CARGO_PROFILE_RELEASE_STRIP = 'symbols'
+          cargo build --release --locked --target-dir target/size-trial
+          if ($LASTEXITCODE) {throw 'Trial build failed'}
+          $test = Get-Item target/size-trial/release/TeaTab.exe
+          $app = Start-Process $test.FullName -ArgumentList '--check-runtime' -PassThru -Wait
+          if ($app.ExitCode) {throw 'Trial binary failed the loader probe'}
+          Write-Host "Static release bytes $standard. Thin LTO, one codegen unit and stripped symbols $($test.Length)."
+

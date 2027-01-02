@@ -23,7 +23,7 @@ fn invalid() -> io::Error {
     io::Error::from(ErrorKind::InvalidData)
 }
 
-fn read<T: DeserializeOwned>(dir: &Path, name: &str) -> io::Result<Option<T>> {
+pub(crate) fn read<T: DeserializeOwned>(dir: &Path, name: &str) -> io::Result<Option<T>> {
     let file = match File::open(dir.join(name)) {
         Ok(f) => f,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -37,7 +37,7 @@ fn read<T: DeserializeOwned>(dir: &Path, name: &str) -> io::Result<Option<T>> {
     toml::from_str(&data).map(Some).map_err(|_| invalid())
 }
 
-fn write<T: Serialize>(dir: &Path, name: &str, value: &T) -> io::Result<()> {
+pub(crate) fn write<T: Serialize>(dir: &Path, name: &str, value: &T) -> io::Result<()> {
     let mut data = toml::to_string(value).map_err(|_| invalid())?;
     data.push_str("\n# TeaTab 1 end\n");
     if data.len() as u64 > LIMIT {

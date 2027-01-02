@@ -59,7 +59,29 @@
 - Adding fields to `blocking.toml` made the stable reader reject valid site exceptions. Test the old schema after edits in each version and preserve it during option changes.
 - Two installed tests wrote `retention.log`. Give prediction its own output and verify both traces after the unload tests finish.
 
+## 2027-01-01 · [[research|Milestone 6]]
+
+- The release parser tests rejected a valid-looking tag paired with a different installer's URL. Validate the complete release record and construct the page URL locally.
+- The startup export fixture rejected a missing round. Check coverage before reporting averages for fresh and reopened profiles.
+
 ## 2027-01-01 · [[research|Milestone 5 release checks]]
 
 - A private test passed while its trace still contained a pending cleanup event. A lock lasting 3.4 seconds exceeded the old retry budget. Check root removal on clean exit and fail the installed test if cleanup stays pending.
 - The blank redirect timed out in the pull request run. The title alone could not prove that the preceding page had loaded or that the redirect was requested. Check both server events and the final address independently.
+
+## 2027-01-01 · [[research|Signed updates and browser comparisons]]
+
+- Dropping the result receiver left a worker holding the installer file. Signal cancellation at the write boundary and let the worker release the lock before allowing another download.
+- Setup signs a copy of the application. Compare the installed bytes with the packaged copy. The original compiler output lacks the signature.
+- A successful runtime probe can precede a later setup failure. Keep the backup until setup reports completion.
+- A benchmark interval can lose a process or lack a GPU counter. Preserve the unavailable value and report interval coverage.
+- The Windows runner rejected a valid signed setup after verifying its hash and certificate. Inno pads its version strings to fixed widths. Accept trailing ASCII spaces only and continue rejecting extra characters, embedded NULs and a different version.
+- A forced runtime failure did not confirm restoration from a file callback. Verify the installed application after the copy phase, restore immediately on failure and check both the exit code and the restored hash.
+- The first reopened Brave trial failed the page count check. Prime all reopened profiles with a blank launch, select new-tab startup and retain the strict one-request and one-completion checks. Record the separate counts if a trial fails.
+- The next Brave trial counted one document but did not exit after a single window close. Avoid requesting a second window on launch. Close each distinct window owned by the test process and still require every tracked process to exit.
+- Brave exited correctly in the reopened one-page case but stopped on a five-page close. Its multi-tab confirmation defaults to enabled. Turn that prompt off in the disposable benchmark profile and continue to require a clean process tree.
+
+## 2027-01-02 · Release preparation
+
+- Changing the package to a stable version would give the signing rehearsal two identical version numbers. Set the version of the TeaTab package only in the disposable copy. Verify both manifest files with LF and CRLF line endings.
+- The runtime fault test restores the previous executable only during signed updater installs. Describe the ordinary installer’s preflight check separately in release notes.

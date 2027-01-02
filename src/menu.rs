@@ -393,6 +393,11 @@ pub const INLINE_FILTER_HOST: usize = 80;
 
 pub enum Tool {
     Subscription(crate::lists::Source),
+    CheckUpdates,
+    InstallUpdate,
+    CancelUpdate,
+    AutoInstall,
+    ReleasePage,
     ImportList,
     RecoverList,
     RefreshLists,
@@ -600,6 +605,59 @@ pub fn tools(app: &App) -> Result<Option<Tool>> {
     )?;
     if !app.private {
         root.action(&mut items, "&Settings\tCtrl+,", Tool::Settings, false)?;
+        let updates = Menu::new()?;
+        updates.add(
+            MF_GRAYED,
+            0,
+            &format!("Installed   {}", crate::updates::INSTALLED),
+        )?;
+        if app.install.available {
+            updates.action(
+                &mut items,
+                "&Automatically update on exit",
+                Tool::AutoInstall,
+                app.install.policy.automatic,
+            )?;
+        }
+        if app.install.busy() || app.install.staged() {
+            updates.add(
+                MF_GRAYED,
+                0,
+                if app.install.staged() {
+                    "Verified · installs on exit"
+                } else {
+                    "Downloading and verifying…"
+                },
+            )?;
+            updates.action(
+                &mut items,
+                "Cancel &pending update",
+                Tool::CancelUpdate,
+                false,
+            )?;
+        } else if app.updates.busy() {
+            updates.add(MF_GRAYED, 0, "Checking GitHub…")?;
+        } else {
+            if app.install.failed {
+                updates.add(MF_GRAYED, 0, "Update incomplete · check again")?;
+            }
+            if let Some(offer) = app.updates.latest {
+                updates.add(MF_GRAYED, 0, &format!("Latest stable   {}", offer.version))?;
+                if app.install.available && offer.installable() {
+                    updates.action(&mut items, "&Install on exit…", Tool::InstallUpdate, false)?;
+                }
+                updates.action(
+                    &mut items,
+                    "View &release on GitHub",
+                    Tool::ReleasePage,
+                    false,
+                )?;
+            } else if app.updates.failed {
+                updates.add(MF_GRAYED, 0, "Latest release unavailable")?;
+            }
+            updates.action(&mut items, "&Check for updates…", Tool::CheckUpdates, false)?;
+        }
+        root.submenu("TeaTab &updates", updates)?;
         recovery(app, &root, &mut items)?;
     }
     choose(app, &root, items, app.layout.width - 6.)

@@ -1,11 +1,16 @@
 # TeaTab goals
 
-## 2027-01-01 · Milestone 5
+## 2027-01-01 · Milestone 6
 
-- Compare a bounded transition model with least recently used (LRU) retention on actual tab selections. Count warm returns for identical capacities. Exercise traces where either method wins. Keep the experiment optional, local and separate from live eviction until representative evidence favors a change.
-- Continue filtering work from Milestone 4. Support EasyList, EasyPrivacy, a local list, opt-in updates and simple cosmetic filtering. Protect saved choices against failed updates. Keep private sessions independent.
-- Test the installed browser, including startup filtering, recovery and private isolation. Measure process memory and page loads with full lists. Broader compatibility and realistic switch traces remain open.
-- Publish the reviewed merge as v0.2.0 using the one-EXE install path. Keep the application updater and code signing in Milestone 6.
+- Keep installation to one EXE. Make the desktop shortcut optional, remember that choice and preserve profiles during upgrades and removal.
+- Keep manual release checks for every normal window. Signed installations can opt into daily checks and installation on clean exit. Restore the previous application if the replacement fails its runtime probe.
+- Exercise real Authenticode and installer checks on ephemeral Windows runners with a disposable identity. Production requires the publisher’s trusted certificate. Keep test signatures and private keys out of published artifacts.
+- Exercise upgrade compatibility with both published versions and compare the installed browsers with matched local workloads. Retain raw measurements, report missing cases and separate lazy tabs from loaded pages.
+- Publish the reviewed merge as v0.3.0 with one unsigned setup EXE. Keep automatic installation restricted to trusted signed builds.
+
+## 2027-01-01 · Milestone 5 accepted
+
+[Pull request 5](https://github.com/kimo10000/TeaTab/pull/5) added opt-in list updates, imported filters, limited element hiding and a local retention trial. The [Windows comparison](https://github.com/kimo10000/TeaTab/actions/runs/53161713760) recorded one win per policy. Live eviction remains LRU. Preserve the shared v0.1.0 filter settings format.
 
 ## 2027-01-01 · Milestone 4 accepted
 
