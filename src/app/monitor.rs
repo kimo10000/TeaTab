@@ -1,6 +1,10 @@
 //! Modeless native task manager. Only the app loop reads or changes tabs.
 //! A selected row carries a stable tab id, never a mutable tab index.
-use super::{App, Event, Mode, State, Tab, enqueue};
+use super::{
+    App, Event, Mode, State, Tab, enqueue,
+    management::{Command, Management, Target},
+    renderers::{self, Renderers},
+};
 use crate::{memory, metrics};
 use std::time::Instant;
 use windows::{
@@ -12,7 +16,7 @@ use windows::{
         },
         UI::{
             Controls::{EM_GETSEL, EM_SETSEL},
-            Input::KeyboardAndMouse::{GetFocus, SetFocus},
+            Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus},
             WindowsAndMessaging::*,
         },
     },
@@ -74,6 +78,9 @@ pub(super) struct Monitor {
     draft: Option<Draft>,
     window: HWND,
     rows: Vec<(u64, String)>,
+    displayed: Vec<(u64, Target)>,
+    revision: isize,
+    renderers: Renderers,
     previous: Option<(Instant, Vec<metrics::Process>)>,
 }
 
@@ -104,6 +111,23 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: WPARAM, _: LPARAM) -> is
         WM_INITDIALOG => return 1,
         WM_ACTIVATE if command == WA_INACTIVE as i32 => Event::MonitorDeactivated,
         WM_CLOSE => Event::CloseMonitor,
+        WM_COMMAND if command == LIST && wp.0 >> 16 == LBN_SELCHANGE as usize => {
+            Event::ManagerSelection
+        }
+        WM_COMMAND if (210..=215).contains(&command) && wp.0 >> 16 == 0 => {
+            let cmd = match command {
+                210 => Command::Suspend,
+                211 => Command::Unload,
+                212 => Command::Resume,
+                213 => Command::Protect,
+                214 => Command::All,
+                _ => Command::Stop,
+            };
+            // Read the revision at click time. An earlier queued callback
+            // could otherwise turn a pending Resume into a network Restore.
+            let revision = unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) };
+            Event::Manage(cmd, selection(h).unwrap_or(0), revision)
+        }
         WM_COMMAND if command == IDCANCEL.0 => Event::CloseMonitor,
         WM_COMMAND
             if command == IDOK.0 || (command == LIST && wp.0 >> 16 == LBN_DBLCLK as usize) =>
@@ -119,7 +143,7 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: WPARAM, _: LPARAM) -> is
     isize::from(msg != WM_ACTIVATE)
 }
 
-fn row(tab: &Tab, number: usize, private: bool) -> String {
+fn row(tab: &Tab, number: usize, private: bool, now: Instant, renderer: &str) -> String {
     let state = match tab.state {
         _ if tab.error.is_some() => "Unavailable",
         State::Active => "Active",
@@ -154,7 +178,8 @@ fn row(tab: &Tab, number: usize, private: bool) -> String {
             display => display.to_owned(),
         }
     };
-    format!("{number}\t{state}\t{protection}\t{title}")
+    let age = metrics::age(tab.interacted, now);
+    format!("{number}\t{state}\t{protection}\t{age}\t{renderer}\t{title}")
 }
 
 impl Monitor {
@@ -172,9 +197,12 @@ impl Monitor {
             window,
             draft: None,
             rows: vec![],
+            displayed: vec![],
+            revision: 0,
+            renderers: Renderers::default(),
             previous: None,
         };
-        let stops = [34_i32, 111, 190];
+        let stops = [30_i32, 95, 161, 215, 282];
         if list(window, LB_SETTABSTOPS, stops.len(), stops.as_ptr() as isize) == 0 {
             return Err(Error::from(E_FAIL));
         }
@@ -192,6 +220,21 @@ impl Monitor {
             }
         }
         true
+    }
+
+    pub(super) fn displayed(&self, id: u64) -> Option<Target> {
+        self.displayed
+            .iter()
+            .find(|(key, _)| *key == id)
+            .map(|(_, t)| *t)
+    }
+
+    pub(super) fn current(&self, revision: isize) -> bool {
+        revision != 0 && self.revision == revision
+    }
+
+    pub(super) fn invalidate(&mut self) {
+        self.renderers.invalidate();
     }
 
     fn update_rows(&mut self, rows: Vec<(u64, String)>, active: u64) -> Result<()> {
@@ -225,14 +268,7 @@ impl Monitor {
         Ok(())
     }
 
-    fn update(
-        &mut self,
-        sample: Option<memory::Snapshot>,
-        tabs: &[Tab],
-        active: usize,
-        mode: Mode,
-        private: bool,
-    ) -> Result<()> {
+    fn update(&mut self, sample: Option<memory::Snapshot>) -> Result<()> {
         let text =
             |id, value: &str| unsafe { SetDlgItemTextW(self.window, id, &HSTRING::from(value)) };
         let mib = |bytes: usize| format!("{:.1} MiB", bytes as f64 / 1048576.0);
@@ -241,6 +277,7 @@ impl Monitor {
                 201,
                 &s.resident.map(mib).unwrap_or_else(|| "Unavailable".into()),
             )?;
+            text(209, &mib(s.working_set))?;
             text(202, &mib(s.commit))?;
             text(203, &s.count.to_string())?;
             let cpu = match &self.previous {
@@ -258,27 +295,98 @@ impl Monitor {
             self.previous = Some((s.at, s.processes));
         } else {
             self.previous = None;
+            self.renderers = Renderers::default();
+            text(209, "Unavailable")?;
             for id in 201..=204 {
                 text(id, "Unavailable")?;
             }
         }
+        Ok(())
+    }
+
+    fn refresh(
+        &mut self,
+        tabs: &[Tab],
+        active: usize,
+        mode: Mode,
+        private: bool,
+        controls: &Management,
+    ) -> Result<()> {
+        let h = self.window;
+        let text = |id, value: &str| unsafe { SetDlgItemTextW(h, id, &HSTRING::from(value)) };
+        let now = Instant::now();
+        self.renderers.check_membership(tabs);
         let n = tabs.len();
         let noun = if n == 1 { "tab" } else { "tabs" };
         text(205, &format!("{mode:?} mode    |    {n} {noun}"))?;
         let rows = tabs
             .iter()
             .enumerate()
-            .map(|(i, t)| (t.id, row(t, i + 1, private)))
+            .map(|(i, t)| (t.id, row(t, i + 1, private, now, &self.renderers.label(t))))
             .collect();
-        self.update_rows(rows, tabs[active].id)
+        self.update_rows(rows, tabs[active].id)?;
+        let displayed: Vec<_> = tabs.iter().map(|t| (t.id, Target::from(t))).collect();
+        if self.displayed != displayed {
+            self.displayed = displayed;
+            self.revision = self.revision.wrapping_add(1).max(1);
+            unsafe {
+                SetWindowLongPtrW(h, GWLP_USERDATA, self.revision);
+            }
+        }
+        let selected = selection(h).and_then(|id| tabs.iter().find(|t| t.id == id));
+        let hidden = selected.filter(|t| t.id != tabs[active].id);
+        let busy = controls.busy();
+        let restore = hidden.is_some_and(|t| matches!(t.state, State::Unloaded(_)));
+        let protected = selected.is_some_and(|t| t.protected);
+        text(206, &controls.savings.label())?;
+        text(
+            208,
+            if controls.notice.is_empty() {
+                "Select a background tab to manage it. Double-click a row to switch."
+            } else {
+                &controls.notice
+            },
+        )?;
+        text(212, if restore { "&Restore" } else { "&Resume" })?;
+        text(213, if protected { "Un&protect" } else { "&Protect" })?;
+        for (id, enabled) in [
+            (210, !busy && hidden.is_some_and(|t| t.can_suspend(now))),
+            (
+                211,
+                !busy && hidden.is_some_and(|t| t.can_request_unload(now)),
+            ),
+            (212, restore || hidden.is_some_and(Tab::can_resume)),
+            (213, selected.is_some()),
+            (
+                214,
+                !busy
+                    && tabs
+                        .iter()
+                        .enumerate()
+                        .any(|(i, t)| i != active && t.can_request_unload(now)),
+            ),
+            (215, busy),
+            (IDOK.0, selected.is_some()),
+        ] {
+            unsafe {
+                let control = GetDlgItem(Some(h), id)?;
+                if !enabled && GetFocus() == control {
+                    let _ = SetFocus(Some(GetDlgItem(Some(h), LIST)?));
+                }
+                let _ = EnableWindow(control, enabled);
+            }
+        }
+        Ok(())
     }
 }
 
 impl App {
     pub(super) fn open_monitor(&mut self) -> Result<()> {
+        self.sample_interaction();
         let draft = Draft::capture(self.edit, &self.tabs[self.active]);
         if self.monitor.is_none() {
             self.monitor = Some(Monitor::new(self.hwnd)?);
+            self.management.notice.clear();
             self.update_monitor(memory::measure(true));
         }
         if let Some(m) = &mut self.monitor {
@@ -306,20 +414,50 @@ impl App {
         }
     }
 
-    pub(super) fn update_monitor(&mut self, sample: Option<memory::Snapshot>) {
+    fn monitor_failed(&mut self) {
+        self.stop_management();
+        self.monitor = None;
+        self.notify("TeaTab could not refresh the task manager.");
+    }
+
+    pub(super) fn refresh_monitor_rows(&mut self) {
         if let Some(m) = &mut self.monitor
-            && m.update(
-                sample,
+            && self.active < self.tabs.len()
+            && m.refresh(
                 &self.tabs,
                 self.active,
                 self.policy.mode,
                 self.private,
+                &self.management,
             )
             .is_err()
         {
-            self.monitor = None;
-            self.notify("TeaTab could not refresh the task manager.");
+            self.monitor_failed();
         }
+    }
+
+    pub(super) fn receive_renderers(&mut self, ticket: u64, infos: Option<renderers::Collection>) {
+        if let Some(m) = &mut self.monitor
+            && let Some((at, samples)) = &m.previous
+        {
+            m.renderers.receive(ticket, infos, &self.tabs, *at, samples);
+            self.refresh_monitor_rows();
+        }
+    }
+
+    pub(super) fn update_monitor(&mut self, sample: Option<memory::Snapshot>) {
+        let Some(m) = &mut self.monitor else { return };
+        if m.update(sample).is_err() {
+            self.monitor_failed();
+            return;
+        }
+        if m.previous.is_some() {
+            let ticket = self.next_ticket;
+            self.next_ticket += 1;
+            m.renderers
+                .request(self.environment.as_ref(), self.hwnd, ticket, &self.tabs);
+        }
+        self.refresh_monitor_rows();
     }
 }
 
@@ -359,10 +497,16 @@ mod tests {
             protected: true,
             ..Default::default()
         };
-        assert_eq!(row(&t, 5, false), "5\tActive\tTab\tHiworld");
+        let now = Instant::now();
+        let row = |tab: &Tab, n, p| row(tab, n, p, now, "Shared");
+        assert_eq!(row(&t, 5, false), "5\tActive\tTab\tNone\tShared\tHiworld");
+        t.interacted = Some(now);
         t.state = State::Lazy;
         t.site_protected = true;
-        assert_eq!(row(&t, 2, true), "2\tWaiting\tTab and site\tPrivate tab");
+        assert_eq!(
+            row(&t, 2, true),
+            "2\tWaiting\tTab and site\t0s\tShared\tPrivate tab"
+        );
         t.state = State::Suspended;
         assert!(row(&t, 12, false).contains("\tSuspended\t"));
         t.error = Some("Crash".into());

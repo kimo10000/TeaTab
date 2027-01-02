@@ -80,6 +80,10 @@ fn inspect(id: u32) -> Option<(u64, Inspected)> {
     }
 }
 
+pub fn still_current(sample: &Process) -> bool {
+    inspect(sample.pid).is_some_and(|(created, _)| created == sample.created)
+}
+
 fn tree() -> Option<HashMap<u32, (u64, Inspected)>> {
     unsafe {
         let snapshot_time = ticks(GetSystemTimePreciseAsFileTime());
@@ -105,6 +109,7 @@ fn tree() -> Option<HashMap<u32, (u64, Inspected)>> {
 
 pub struct Snapshot {
     pub at: std::time::Instant,
+    pub working_set: usize,
     pub resident: Option<usize>,
     pub commit: usize,
     pub count: usize,
@@ -113,33 +118,38 @@ pub struct Snapshot {
 
 pub fn measure(track_cpu: bool) -> Option<Snapshot> {
     let (mut resident, mut commit, mut modern) = (0_usize, 0_usize, true);
+    let mut working_set = 0usize;
     let tree = tree()?;
     let at = std::time::Instant::now();
     let count = tree.len();
     let mut processes = Vec::new();
     for (pid, (created, process)) in tree {
         let handle = process.handle;
-        if track_cpu {
-            processes.push(Process {
-                pid,
-                created,
-                ticks: process.ticks,
-            });
-        }
         unsafe {
             let mut info = PROCESS_MEMORY_COUNTERS_EX2::default();
             let ptr = std::ptr::from_mut(&mut info).cast();
             let size = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
-            if GetProcessMemoryInfo(handle.0, ptr, size).is_err() {
+            let extended = GetProcessMemoryInfo(handle.0, ptr, size).is_ok();
+            if !extended {
                 GetProcessMemoryInfo(
                     handle.0,
                     ptr,
                     size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
                 )
                 .ok()?;
-                modern = false;
             }
-            modern &= info.cb >= size;
+            working_set = working_set.checked_add(info.WorkingSetSize)?;
+            let available = extended && info.cb >= size;
+            modern &= available;
+            if track_cpu {
+                processes.push(Process {
+                    pid,
+                    created,
+                    ticks: process.ticks,
+                    resident: (available && info.PrivateWorkingSetSize > 0)
+                        .then_some(info.PrivateWorkingSetSize),
+                });
+            }
             resident = resident.checked_add(info.PrivateWorkingSetSize)?;
             commit = commit.checked_add(info.PrivateUsage)?;
         }
@@ -147,6 +157,7 @@ pub fn measure(track_cpu: bool) -> Option<Snapshot> {
     processes.sort_unstable_by_key(|p| p.pid);
     Some(Snapshot {
         at,
+        working_set,
         resident: (modern && resident > 0).then_some(resident),
         commit,
         count,
@@ -226,6 +237,7 @@ mod tests {
     fn commit_fallback_never_drives_the_resident_budget() {
         let mut s = Snapshot {
             at: std::time::Instant::now(),
+            working_set: 8 << 20,
             resident: None,
             commit: 4 << 20,
             count: 1,

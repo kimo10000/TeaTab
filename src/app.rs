@@ -1,4 +1,6 @@
+mod management;
 mod monitor;
+mod renderers;
 mod tools;
 use crate::{
     bookmarks::{self, Bookmark},
@@ -106,6 +108,10 @@ pub enum Event {
     Move,
     Paint,
     Memory,
+    Foreground(bool, Instant),
+    Manage(management::Command, u64, isize),
+    ManagerSelection,
+    RendererInfo(u64, Option<renderers::Collection>),
     CloseMonitor,
     MonitorDeactivated,
     SwitchFromMonitor(u64),
@@ -165,6 +171,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
     let (x, y) = (lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32);
     unsafe {
         match msg {
+            WM_ACTIVATE => {
+                enqueue(
+                    hwnd,
+                    Event::Foreground(wp.0 as u16 as u32 != WA_INACTIVE, Instant::now()),
+                );
+                return DefWindowProcW(hwnd, msg, wp, lp);
+            }
             WM_DESTROY | WM_CLOSE => enqueue(hwnd, Event::Quit),
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => {
@@ -258,6 +271,7 @@ pub struct Tab {
     // A logical tab survives eviction. Controller callbacks never do.
     view_id: u64,
     suspended_since: Option<Instant>,
+    interacted: Option<Instant>,
     cooldown: Option<Instant>,
     probe: Option<Probe>,
     restore: Option<(String, Position)>,
@@ -522,6 +536,8 @@ pub struct App {
     custom: Policy,
     sites: Sites,
     monitor: Option<monitor::Monitor>,
+    management: management::Management,
+    foreground_since: Option<Instant>,
     pub resident: Option<usize>,
     next_ticket: u64,
     environment: Option<Environment>,
@@ -723,6 +739,8 @@ fn run_window(temp: Option<&tools::PrivateDirectory>) -> Result<()> {
             prefs,
             sites,
             monitor: None,
+            management: Default::default(),
+            foreground_since: None,
             resident,
             next_ticket: 1,
             environment: None,
@@ -809,6 +827,7 @@ impl App {
                         | Event::Loaded(..)
                         | Event::Open(_)
                         | Event::SwitchFromMonitor(_)
+                        | Event::Manage(..)
                         | Event::Action(_)
                         | Event::Click(..)
                 );
@@ -870,6 +889,8 @@ impl App {
                         if action.accepts_key(msg.lParam.0 as i32) {
                             self.action(action)?;
                             if self.running {
+                                self.advance_management();
+                                self.refresh_monitor_rows();
                                 self.save_session(false);
                             }
                         }
@@ -966,6 +987,10 @@ impl App {
     }
 
     fn user_select(&mut self, i: usize) -> Result<()> {
+        self.sample_interaction();
+        if let Some(t) = self.tabs.get_mut(i) {
+            t.interacted = Some(Instant::now());
+        }
         if i >= self.tabs.len() || i == self.active {
             return self.select(i);
         }
@@ -994,6 +1019,7 @@ impl App {
             t.state.hide(Instant::now());
         }
         self.active = i;
+        self.foreground_since = self.foreground_since.map(|_| Instant::now());
         let tab = &mut self.tabs[i];
         let previous = tab.activate();
         if matches!(previous, State::Unloaded(_)) {
@@ -1322,6 +1348,20 @@ impl App {
         use Action::*;
         let i = self.active;
         let n = self.tabs.len();
+        if matches!(
+            cmd,
+            Back | Forward
+                | Reload
+                | Stop
+                | Address
+                | Submit
+                | Queue
+                | SelectAll
+                | Protect
+                | ToggleBookmark
+        ) {
+            self.tabs[i].interacted = Some(Instant::now());
+        }
         let tab = &self.tabs[i];
         match cmd {
             Tools | Private | History | Settings | Downloads | Recover => {
@@ -1365,7 +1405,7 @@ impl App {
                 }
             }
             Protect => {
-                self.tabs[i].protected = !tab.protected;
+                self.tabs[i].toggle_protection();
                 self.dirty = true;
             }
             Escape => {
@@ -1418,6 +1458,9 @@ impl App {
     }
 
     fn suspend_oldest(&mut self) {
+        if self.management.busy() {
+            return;
+        }
         let now = Instant::now();
         let candidates = self
             .tabs
@@ -1428,23 +1471,30 @@ impl App {
         let Some(index) = self.policy.candidate(candidates, now) else {
             return;
         };
+        self.request_suspend(index, now);
+    }
+
+    fn request_suspend(&mut self, index: usize, now: Instant) -> Option<u64> {
+        if index == self.active {
+            return None;
+        }
         let tab = &mut self.tabs[index];
-        let Some(page) = &tab.page else {
-            return;
+        let page = tab.page.as_ref()?;
+        let State::Warm(since) = tab.state else {
+            return None;
         };
         let ticket = self.next_ticket;
         self.next_ticket += 1;
-        let State::Warm(since) = tab.state else {
-            return;
-        };
         if matches!(
             page.suspend(self.hwnd, tab.view_id, ticket, &tab.url),
             Ok(true)
         ) {
             tab.suspended_since = Some(since);
             tab.state = State::Suspending(ticket);
+            Some(ticket)
         } else {
             tab.retry_after = Some(now + Duration::from_secs(60));
+            None
         }
     }
 
@@ -1520,7 +1570,7 @@ impl App {
                 trace_state(tab.id, "layout timeout");
             }
         }
-        if !self.policy.unloading_enabled() {
+        if self.management.busy() || !self.policy.unloading_enabled() {
             return;
         }
         let index = self
@@ -1540,13 +1590,22 @@ impl App {
         let Some(index) = index else {
             return;
         };
+        self.inspect_for_release(index);
+    }
+
+    fn inspect_for_release(&mut self, index: usize) -> Option<u64> {
         let tab = &mut self.tabs[index];
-        // At most one inspection per suspension. Unknown or busy means keep.
+        if index == self.active || !tab.discardable(Instant::now()) || tab.probe.is_some() {
+            return None;
+        }
+        // At most one automatic inspection per suspension. Unknown or busy means keep.
         tab.suspended_since = None;
         if tab.page.as_ref().is_some_and(|p| p.can_unload(&tab.url)) {
             self.start_probe(index, Task::Inspect);
+            self.tabs[index].probe.map(|p| p.ticket)
         } else {
             trace_state(tab.id, "kept by activity guard");
+            None
         }
     }
 
@@ -1604,6 +1663,20 @@ impl App {
     }
 
     fn handle(&mut self, evt: Event) -> Result<()> {
+        let refresh = matches!(
+            evt,
+            Event::Manage(..)
+                | Event::ManagerSelection
+                | Event::Created(..)
+                | Event::Suspended(..)
+                | Event::Inspection(..)
+                | Event::Action(_)
+                | Event::Click(..)
+                | Event::Failed(..)
+                | Event::Loading(..)
+                | Event::Loaded(..)
+                | Event::Open(_)
+        );
         match evt {
             Event::Cleared(passwords, ok) => {
                 if ok {
@@ -1747,7 +1820,12 @@ impl App {
                     let mut restoring = false;
                     let mut completed = false;
                     match evt {
-                        Event::Loading(_, nav) => t.progress(nav, true),
+                        Event::Loading(_, nav) => {
+                            if let Some(m) = &mut self.monitor {
+                                m.invalidate();
+                            }
+                            t.progress(nav, true)
+                        }
                         Event::Loaded(_, nav, ok) if t.navigation_id == Some(nav) => {
                             t.progress(nav, false);
                             completed = ok;
@@ -1835,12 +1913,20 @@ impl App {
                     }
                 }
             }
-            Event::CloseMonitor => self.cancel_monitor(),
+            Event::Foreground(on, at) => self.foreground_since = on.then_some(at),
+            Event::Manage(cmd, id, revision) => self.manage(cmd, id, revision)?,
+            Event::ManagerSelection => (),
+            Event::RendererInfo(ticket, infos) => self.receive_renderers(ticket, infos),
+            Event::CloseMonitor => {
+                self.stop_management();
+                self.cancel_monitor();
+            }
             Event::MonitorDeactivated => self.discard_monitor_draft(),
             Event::SwitchFromMonitor(id) => {
                 if self.monitor.is_some()
                     && let Some(index) = self.tabs.iter().position(|t| t.id == id)
                 {
+                    self.stop_management();
                     self.monitor = None;
                     unsafe {
                         let _ = SetForegroundWindow(self.hwnd);
@@ -1849,6 +1935,7 @@ impl App {
                 }
             }
             Event::Memory => {
+                self.sample_interaction();
                 if !self.private {
                     self.report_update()?;
                     self.lists.poll(&self.dir, &self.blocker);
@@ -1861,6 +1948,10 @@ impl App {
                 let sample = memory::measure(self.monitor.is_some());
                 let (reading, resident) = memory::reading(sample.as_ref());
                 let changed = (self.policy.target, self.policy.pressure);
+                self.management.savings.sample(
+                    resident,
+                    sample.as_ref().map_or_else(Instant::now, |s| s.at),
+                );
                 self.resident = resident;
                 self.policy.sample(resident, memory::physical());
                 if changed != (self.policy.target, self.policy.pressure) {
@@ -1868,6 +1959,7 @@ impl App {
                 }
                 self.unload_oldest();
                 self.suspend_oldest();
+                self.advance_management();
                 self.update_monitor(sample);
                 if self.reading != reading {
                     self.reading = reading;
@@ -1884,6 +1976,10 @@ impl App {
                     self.running = false;
                 }
             }
+        }
+        if self.running && refresh {
+            self.advance_management();
+            self.refresh_monitor_rows();
         }
         Ok(())
     }

@@ -19,29 +19,44 @@ BEGIN
   PUSHBUTTON "Cancel", 2, 158, 49, 54, 17
 END
 
-121 DIALOGEX 0, 0, 414, 245
+121 DIALOGEX 0, 0, 510, 301
 STYLE 0x80C808C0
 CAPTION "TeaTab task manager"
 FONT 9, "Segoe UI"
 BEGIN
-  LTEXT "", 205, 12, 10, 255, 12
-  RTEXT "Refreshes every 2 seconds", -1, 267, 10, 135, 12
-  GROUPBOX "Private working set", -1, 12, 27, 96, 37
-  CTEXT "", 201, 15, 43, 90, 13
-  GROUPBOX "Private commit", -1, 113, 27, 96, 37
-  CTEXT "", 202, 116, 43, 90, 13
-  GROUPBOX "Processes", -1, 214, 27, 86, 37
-  CTEXT "", 203, 217, 43, 80, 13
-  GROUPBOX "CPU", -1, 305, 27, 97, 37
-  CTEXT "", 204, 308, 43, 91, 13
-  LTEXT "Tab", -1, 15, 75, 30, 11
-  LTEXT "State", -1, 49, 75, 72, 11
-  LTEXT "Keep awake", -1, 126, 75, 75, 11
-  LTEXT "Page", -1, 205, 75, 185, 11
-  CONTROL "", 207, "LISTBOX", 0x50A10181, 12, 88, 390, 101
-  LTEXT "Totals cover this process tree. Tabs may share processes.", -1, 12, 195, 390, 12
-  DEFPUSHBUTTON "Go to tab", 1, 268, 216, 66, 18
-  PUSHBUTTON "Close", 2, 340, 216, 62, 18
+  LTEXT "", 205, 12, 9, 300, 12
+  RTEXT "Refreshes every 2 seconds", -1, 325, 9, 173, 12
+  GROUPBOX "Total RAM*", -1, 12, 24, 77, 35
+  CTEXT "", 209, 14, 39, 73, 13
+  GROUPBOX "Private working set", -1, 93, 24, 92, 35
+  CTEXT "", 201, 95, 39, 88, 13
+  GROUPBOX "Private commit", -1, 189, 24, 82, 35
+  CTEXT "", 202, 191, 39, 78, 13
+  GROUPBOX "Processes", -1, 275, 24, 55, 35
+  CTEXT "", 203, 277, 39, 51, 13
+  GROUPBOX "CPU", -1, 334, 24, 59, 35
+  CTEXT "", 204, 336, 39, 55, 13
+  GROUPBOX "Est. RAM saved", -1, 397, 24, 101, 35
+  CTEXT "", 206, 399, 39, 97, 13
+  LTEXT "Tab", -1, 14, 68, 29, 11
+  LTEXT "State", -1, 44, 68, 63, 11
+  LTEXT "Keep awake", -1, 109, 68, 65, 11
+  LTEXT "Last input", -1, 175, 68, 53, 11
+  LTEXT "Renderer", -1, 229, 68, 66, 11
+  LTEXT "Page", -1, 296, 68, 190, 11
+  CONTROL "", 207, "LISTBOX", 0x50A10181, 12, 81, 486, 96
+  PUSHBUTTON "&Suspend", 210, 12, 183, 65, 18
+  PUSHBUTTON "&Unload", 211, 82, 183, 63, 18
+  PUSHBUTTON "&Resume", 212, 150, 183, 66, 18
+  PUSHBUTTON "&Protect", 213, 221, 183, 72, 18
+  PUSHBUTTON "Unload &eligible tabs", 214, 331, 183, 101, 18
+  PUSHBUTTON "S&top", 215, 437, 183, 61, 18
+  LTEXT "", 208, 12, 209, 486, 13
+  LTEXT "* Total RAM adds all working sets and can count shared pages more than once.", -1, 12, 228, 486, 11
+  LTEXT "Renderer estimates (~) cover a single main frame. Shared and unknown memory stays unassigned.", -1, 12, 241, 486, 11
+  LTEXT "Savings compare private RAM before and after the last manual unload. Other activity can affect this.", -1, 12, 254, 486, 11
+  DEFPUSHBUTTON "&Go to tab", 1, 364, 272, 68, 18
+  PUSHBUTTON "Close", 2, 437, 272, 61, 18
 END
 "#,
             )

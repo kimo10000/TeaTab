@@ -436,6 +436,10 @@ impl Page {
         }
     }
 
+    pub fn unload_candidate(&self, expected: &str) -> bool {
+        !self.closed && self.activity.eligible() && self.verified_get(expected)
+    }
+
     pub fn can_unload(&self, expected: &str) -> bool {
         if self.closed || !self.activity.eligible() || !navigation::allowed(expected) {
             return false;
